@@ -46,6 +46,10 @@ update this file at each `/end`.
 - **Bitwarden hook-up** (decisions log): the Bitwarden browser extension fills the Vault page's passphrase; item
   username `Map Coverage vault`, website `http://127.0.0.1:8000`. 110 tests pass.
 
+- **Phase 1 started: `inspect` built** (`core/inspector.py`, command `inspect`; decisions log). Tested on the
+  synthetic exports and on hostile layouts (names in title rows, extra columns, a different groups page): no name or
+  name word appears in the output. No unmatched-name count (would need `identity.db`). 118 tests pass.
+
 ## What's next
 
 1. ~~**Michael**: move the 12 files into `private\inbox\`~~ `.local\inbox\` was empty at the second `/end`
@@ -58,7 +62,7 @@ update this file at each `/end`.
 5. **Michael** (2 min): confirm the business account is a collaborator on the GitHub repo.
 6. ~~**Claude**: the vault~~ Built (see above). **Michael**, once there is real data: first "Save to vault" (asks
    twice), then on the other laptop `pip install -e ".[dev]"` and double-click `Start Map Coverage.cmd`.
-7. **Claude**: Phase 1: the name-free `inspect` command (run from the app or the shortcut on `private\inbox\`),
-   parsers adjusted to the real layouts (stop and ask where they differ), import that deletes raw files once
+7. **Michael**: run `inspect` (from the activated `.venv`) once the exports are in `private\inbox\`, and paste
+   the output. **Claude** then: parsers adjusted to the real layouts (stop and ask where they differ), import that deletes raw files once
    confirmed, diff-based re-import, data checks, pending detection, multi-file schedule import, Import screen. Route
    make-demo through the real importer.

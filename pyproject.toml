@@ -23,6 +23,7 @@ dependencies = [
 make-demo = "core.demo.make_demo:main"
 check-leaks = "core.check_leaks:main"
 vault = "core.vault_cli:main"
+inspect = "core.inspector:main"
 
 [project.optional-dependencies]
 dev = [

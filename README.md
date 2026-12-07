@@ -42,6 +42,12 @@ pip install -e ".[dev]"
 check-leaks --install-hook             # git pre-commit leak scan (brief 2a); once per laptop, before any commit
 ```
 
+## Inspect new exports
+
+Save exports in `private\inbox\`, then run `inspect` and paste its output into chat. It prints sheet names,
+headings, column types, row counts, date ranges, data checks and a few sample rows, with every person masked
+(`Name-A`); map numbers and map names are shown. It never prints a name, and never opens `identity.db`.
+
 ## Leak scan
 
 `check-leaks PATH` scans files or folders for every known name and alias in `identity.db` (opened read-only):
