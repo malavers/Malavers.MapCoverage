@@ -1,0 +1,457 @@
+# Map Coverage Tool: Project Brief
+
+Project name: **Malavers.MapCoverage**. Project folder: `C:\Code\Personal\Malavers\Malavers.MapCoverage`.
+Suggested identity folder (outside the project, not synced): `C:\MapCoverage-Identity\`.
+Git remote: `https://github.com/malavers/Malavers.MapCoverage.git`. **The repository must stay private.** The first commit is only `.gitignore`, `PROJECT_BRIEF.md` and `CLAUDE.md`; install the pre-commit leak scan (section 2a) before any other commit.
+
+Written 7 Dec 2026. This is the single source of truth for what we are building and why.
+Read it fully before writing any code. If something here is unclear or conflicts with what you
+find in the data, **ask before guessing** and record the answer in the "Decisions log" at the end.
+
+---
+
+## 1. Purpose
+
+A small, local tool that **supports** the existing territory assignment app. It does not replace it
+and never writes back to it. It does three jobs:
+
+1. **Quick answers.** Answer questions about map coverage quickly, for the coordinator or for others who ask.
+2. **What to assign.** When a group leader asks for a map, suggest a short list with plain-language reasons,
+   so coverage stays even and groups get good variety.
+3. **Monthly report.** Produce the same-shaped monthly PDF every month for the report recipient
+   (a role the user calls the "Service Overseer"; the holder can change, so it is configured as a role).
+
+It is about **coverage, timespans and frequency**, including comparison between groups, so the work
+can be balanced. It is **not** a tool for measuring individuals. All the work is voluntary.
+
+The user is the coordinator who assigns maps. A second person also assigns maps.
+
+## 2. Principles (these override convenience)
+
+1. **Names stay local, are structurally separated, and never appear in outputs.** The local app may store and
+   show publisher names (they are needed to link the data), but they live **only in a separate identity file outside
+   the project folder** (section 2a). `coverage.db`, the project folder, reports, PDFs, emails, exports for others and
+   anything sent to an AI must never contain a name. Reports use group labels (section 11). Remote means sensitive:
+   if the tool ever runs on a remote system, the identity file is the only thing that needs strong protection.
+2. **Never present an assumption as a fact.** Anything inferred (group at the time, distance band,
+   service day, lead days) carries a visible basis label: `confirmed`, `assumed`, or `unknown`.
+   Reports and screens show these labels.
+3. **Numbers come from code, not from AI.** AI only explains, drafts wording and asks questions.
+   Every figure in a report must be reproducible from SQL.
+4. **Human reasons are authoritative.** The user can attach a reason to any anomaly or trend.
+   Reasons are never overwritten by AI and are reused as context later (see section 9).
+5. **Trends must respect data limits.** Group data only covers roughly the last 12 months
+   (section 5). Older data is used for map-level trends only.
+6. **Plain wording, uncluttered layout.** Short descriptions, one line of definition under every figure.
+7. **Support, not replace.** Read-only with respect to the assignment app. The only thing the tool
+   records itself is a small *pending* list and the user's notes.
+
+## 2a. Leak protection (built in from Phase 0, before any real data is loaded)
+
+Scenario to defend against: a database or file gets dropped somewhere to demo or test, and it still contains
+publisher names. Name text alone is not personal data, but if it is exposed it could raise questions. The defence is
+structural, so it does not rely on remembering to scrub anything.
+
+1. **Two files, two locations.**
+   - `coverage.db`: shareable. It can **never** contain a name, not even briefly. Lives in the project's `data/` folder.
+   - `identity.db`: names, aliases and unmatched names. Lives in a folder **outside the project folder and outside any
+     cloud-synced folder** (OneDrive, Dropbox, iCloud), set by `identity_dir` in `config.toml`. The raw downloads
+     (`inbox/`) also live there, because they contain names.
+   - Why not scrub a copy instead: deleting names from a SQLite file does not reliably remove them (old pages, `-wal`
+     and journal files can keep the text). A file that never held a name cannot leak one.
+2. **One boundary in code.** Parsers read the raw files and return rows that contain names. Only `core/identity/`
+   may open `identity.db`. It swaps each name for an opaque `publisher_id` **before** anything is written to
+   `coverage.db`. Nothing else imports it (enforced by a test and a lint rule).
+3. **IDs are random, not derived from the name.** Never hash a name to make an ID; a hash can be reversed by trying
+   a list of names.
+4. **Reports and the insight pack open `coverage.db` only.** The report process is given only that path.
+   Only the Groups and Import routes of the web app also open `identity.db`.
+5. **Free text is the main leak path** (notes, reasons, import warnings, error messages). Notes warn when they contain a
+   known name. Logging and exception output must not include row values; a log filter redacts known names.
+6. **Leak scanner (`check-leaks` command).** Scans a file or folder for every known full name and alias: SQLite text
+   columns and raw bytes, PDFs, CSV/XLSX, HTML, logs. Runs automatically:
+   - before any PDF or export is saved (see the name-leak check in section 11),
+   - before a demo export is produced,
+   - as a git pre-commit hook.
+7. **Demo and test data.** `make-demo` builds a fresh `coverage.db` from **synthetic data by default** (fake maps
+   activity, fake IDs, fake labels). A "scrubbed real" mode may be added later but is never the default: even without
+   names, real territory activity is still real. Tests use synthetic data only.
+8. **Canary names.** The test fixtures contain invented, unmistakable names (for example "Zzyzx Testperson"). One test
+   runs the full import and report path and asserts the canary text appears in **no** file except the fixture inbox and
+   `identity.db`: not in `coverage.db` (bytes and tables), reports, logs or the insight pack.
+9. **Masked screens.** Names are masked by default (shown as `P0012`); a toggle reveals them on the Groups and Import
+   screens. This protects against screenshots and screen sharing. `APP_MODE=demo` refuses to open `identity.db`.
+10. **Git and AI hygiene.** `.gitignore` excludes `data/`, `*.db`, `*.xlsx`, `*.html` inbox files and `identity*`;
+    the pre-commit hook scans staged files. Because the identity folder is outside the project, Claude Code opened on the
+    project folder cannot see it; also add a deny rule in Claude Code's settings for the identity path as a second layer.
+
+## 2b. Git and the repository
+
+- Remote: `https://github.com/malavers/Malavers.MapCoverage.git`. **The repository must stay private.** A second
+  account (the user's business account) is a collaborator with the same access, so everything in this brief applies to
+  it too. Do not add other collaborators.
+- **First commit contains only `.gitignore`, `PROJECT_BRIEF.md` and `CLAUDE.md`.** No other file is committed until
+  the pre-commit leak scan (section 2a) is installed and the canary test passes.
+- Connect the folder (from `C:\Code\Personal\Malavers\Malavers.MapCoverage`). The `malavers@` in the URL makes Git
+  Credential Manager use the personal login; the commit identity comes from `~/.gitconfig-personal` (never set
+  `user.name` or `user.email` in this repo, never use `gh`: it is signed in to the work account):
+  ```
+  git init -b main
+  git remote add origin https://malavers@github.com/malavers/Malavers.MapCoverage.git
+  git add .gitignore PROJECT_BRIEF.md CLAUDE.md
+  git commit -m "Add project brief"
+  git push -u origin main
+  ```
+- **Always add files by explicit path.** Never `git add .` or `git add -A`. Never use `--no-verify`. Never force-push
+  without asking the user.
+- **Git history is permanent.** A name committed once can be recovered from history even after the file is deleted.
+  If a name is ever committed or pushed, stop and tell the user at once. Do **not** just delete it in a new commit;
+  the history has to be rewritten (or the repo recreated) and the user decides how.
+- Commits carry the author name and email from the user's Git config. That is acceptable for a private repo; make the
+  user aware of it before the repo is ever made public.
+- Commit at the end of each phase, with a short plain message (no data values, no names).
+
+## 3. Recommended framework
+
+Chosen for: runs locally from VS Code, easy to set up, one codebase that can later be hosted and used
+from an iPhone home-screen app without a rewrite.
+
+| Area | Choice | Why |
+|---|---|---|
+| Language | Python 3.12+ in a virtual environment (`uv` or `venv`) | Best fit for data work and reports |
+| Web app | **FastAPI + Jinja2 templates + htmx** | Server-rendered pages, no JS build step, works on a phone-sized screen from day one |
+| Database | **SQLite**: shareable `coverage.db` (no names, ever) and a separate `identity.db` (names) outside the project, plain SQL files and SQL views | Zero setup; same tables can move to Postgres/Supabase later |
+| Reading files | `pandas` + `openpyxl` (xlsx), `beautifulsoup4` + `lxml` (HTML) | |
+| Charts / PDF | `matplotlib` + **ReportLab** | Pure Python PDF, no extra Windows installs (WeasyPrint is a possible later swap) |
+| Tests / lint | `pytest`, `ruff` | |
+| Config | `config.toml` (non-secret), `.env` (secrets), both git-ignored | |
+| Run | `uvicorn app.main:app --reload`, open `http://localhost:8000` | Also reachable from the iPhone on home Wi-Fi to try the layout |
+
+Target machine is a Windows laptop. Avoid anything that needs a compiler or system libraries.
+
+### Suggested layout
+
+```
+Malavers.MapCoverage/
+  PROJECT_BRIEF.md        # this file
+  CLAUDE.md               # one line: "Read PROJECT_BRIEF.md first."
+  README.md               # how to set up and run
+  pyproject.toml
+  config.example.toml
+  app/                    # FastAPI routes, templates, static files
+  core/
+    ingest/               # history.py, status.py, schedule.py, groups_html.py
+    pseudonymise.py
+    db.py
+    metrics/              # SQL views + small Python helpers
+    ranking.py            # "what to assign" shortlist
+    insights.py           # anomaly rules + insight pack
+    report/               # pdf.py, later email.py
+  db/migrations/          # numbered .sql files
+  data/                   # GIT-IGNORED: coverage.db (no names, shareable), backups
+  core/identity/          # the ONLY code allowed to open identity.db
+  # outside the project folder, set by identity_dir in config.toml (not in a synced folder):
+  #   identity/identity.db   names, aliases, unmatched names
+  #   identity/inbox/        raw downloads (contain names)
+  tests/                  # uses SYNTHETIC sample data only
+```
+
+## 4. Data sources
+
+All are exported by the user from existing tools. None is edited in place.
+Real files contain names and must stay in the `identity/inbox/` folder outside the project, and never be committed.
+
+| Source | Format | What it is | Notes |
+|---|---|---|---|
+| **Map history** | `.xlsx`, sheet `Map-History` (header on row 2) | One row per check-out: `Number, Name, Publisher, Check-out, Check-in, Campaign` | Dates are `d/m/yyyy` text. About 1,146 rows, 68 maps, Jan 2020 to Dec 2026. The `S-13` sheet is a print grid: **ignore it** |
+| **Map status** | `.xlsx`, sheet `Maps` (title row, header on row 2, footer row "Report Generated: ...") | Current snapshot, one row per map: `Map No., Map Type, Map Name, Count, In, Out, Assigned, CheckOut, CheckIn` | Truth for "what is out now". 70 rows: 68 real maps plus `01` (combined phone/letters map) and `R00` (rural overview), which are excluded from coverage. `Out = X` means currently out; its CheckIn is the *previous* return |
+| **Weekly schedule** | `.xlsx` | `Day, Date, Time, Description, Conductor` for one week (Mon to Fri and Sun, no Saturday row) | See leader carry-forward rule below |
+| **Saturday groups** | Saved `.html` page (Deckhand Publisher "Groups" screen) | Group 1 to 5, each a list of people (29 to 35 each; 160 total, each in exactly one group) | Contains role tags such as `[Servant]`; **ignore the tags**, they are not needed. Parse group headings `Group N` then the names under them |
+
+### Import rules
+
+- Every import writes a `data_loads` row (`source_type`, `source_file`, `data_as_of`, `loaded_at`, row counts).
+  **Every screen and report shows "data as of ..."** so two coordinators can judge freshness.
+- **Idempotent and diff-based.** Re-importing the same file changes nothing. Importing a newer file shows
+  *what changed* (new assignments, returns, group moves, new unmatched names) before the user confirms.
+- **Pending detection.** If the status file shows a check-out newer than the history for a map, that map was
+  assigned after the history download. Show it as pending automatically.
+- **Weekday leaders carry forward.** A weekday leader stays the same until changed. A schedule import records a row
+  in `day_leaders` only when the leader for that weekday differs from the current one (set `valid_from` to the
+  date in the file, close the previous row). A weekday with no leader for a period is allowed, including Sunday.
+- **Group snapshots.** Each groups import is compared with the previous snapshot. Changes are stored as dated
+  membership rows from the import date. See section 5 for how far back this can be trusted.
+- **Name matching.** Names are normalised (case, accents, punctuation, e.g. two spellings of one surname) and mapped to a
+  `publisher_id` through the `people` and `aliases` tables in `identity.db` (inside `core/identity/` only). Unmatched names are listed on the Import screen for the user
+  to resolve (alias, "former/other", or ignore). Current match rate: 39 of 59 history publishers are in the group
+  list (77% of rows; 85% of 2026 rows). Unmatched names are probably former members, visitors, role labels or
+  spelling differences, so do not drop their rows.
+- **Cleaning at load.** Fix obvious typos in map names ("Miggle Ridge", "Maplewoopd"). Parse map names
+  into `locality_type` (City, SemiRural, Township, Rural) and `place` (Drayton, Wyreema, Cambooya, ...).
+- **Data checks** (reported, not silently fixed): check-in before check-out (8 rows today), blank check-in on a map
+  that is not currently out, a map out much longer than normal, duplicate rows, status vs history mismatches.
+  Blank check-ins are mostly maps currently out (24 today), not lost returns.
+
+## 4a. Asking the user for files (data requests)
+
+The user downloads fresh exports as needed and will provide any file on request. The AI assistant **asks for files;
+it does not go looking for them and does not open the raw files itself** (they contain names).
+
+**How a request works**
+
+1. **Ask clearly.** Say which file, why it is needed now, how fresh it needs to be, and where to save it. For example:
+   "I need a fresh map history export to test the import. Please download it and save it in
+   `identity/inbox/`, then run `python -m core.inspect history` and paste the output here."
+2. **The user saves the file in `identity/inbox/`** (outside the project folder; see section 2a). The file name can stay
+   as downloaded; the importer reads the date from the content or file name and records `data_as_of`.
+3. **The user runs the tool's `inspect` command and pastes its output.** `inspect` prints a name-free summary only:
+   sheet or section names, column headings and types, row counts, date range, count of unmatched names, data-check
+   results, and a few sample rows with every name masked (`P0012`, `Name-A`). It never prints a real name.
+4. **If the file does not look like the brief describes** (headings moved, new columns, a different date format),
+   stop and ask before adapting the parser. Record the answer in the decisions log.
+5. **Never ask the user to paste raw file contents** into chat. Ask for `inspect` output, headings or counts.
+
+**Which files, and when**
+
+| File | Needed for | Refresh | Notes |
+|---|---|---|---|
+| Map history (`.xlsx`, sheet `Map-History`) | Every import, quick answers, trends | Before assigning when possible; at least before each monthly report | The `S-13` sheet is ignored |
+| Map status (`Maps_Export.xlsx`, sheet `Maps`) | What is out now, pending detection, map list | Same time as the history | Compare its generated time with the history |
+| Weekly schedule (`.xlsx`) | Weekday leaders (carry forward) | When a leader changes; check at least monthly | One row per weekday for one week |
+| Saturday groups (saved `.html` page) | Group 1 to N membership | When groups change; check before each monthly report | No Excel export exists. Dates start from the import |
+| A fresh set of all four | Before building each monthly report | Monthly | Ask for all four together so the data is consistent |
+
+**Ask for the right file at the right time**
+- Phase 1 (import): one of each file, to build and test the parsers.
+- Phase 3 (groups, week): a fresh groups page and schedule.
+- Phase 4 (what to assign): fresh history and status together, so "currently out" is accurate.
+- Phase 6 (monthly report): a fresh set of all four.
+- Whenever a screen or report would show data older than the configured freshness limit, say so and ask for a fresh set.
+
+## 5. Groups: two layers, and the 12-month limit
+
+**Layer 1: Group 1 to 5** (the HTML export). These are the Saturday groups. A person's group is the comparison
+group for coverage trends. The number of Saturday groups can increase or decrease over time, so `group_no` is
+open-ended.
+
+**Layer 2: Service day.** Mon to Fri and Sun (from the schedule, with that day's leader) and Saturday. This is
+the day a map is meant to be worked.
+
+Important caveats:
+
+- The person who checks a map out is **not always the group leader**, and on Saturday the weekend leader is not
+  always the person coordinating the map work. The aim is to align these better over time. So a group on an
+  assignment means "the publisher who checked it out belongs to this group", always labelled soft.
+- **Group data is only reliable for about the last 12 months at most.** Config value `group_reliable_from`
+  (default `2025-12-07`; the user will confirm the real date the current groups started, which may be later).
+  - Rows **on or after** it: group is `assumed` (current snapshot, or `confirmed` once snapshots exist for that date).
+  - Rows **before** it: `group_no` is `NULL`, basis `unknown`. They are used in **map-level and area-level trends
+    only**, never in group comparisons. Do not back-apply today's groups to older history.
+- A publisher can be a weekday leader and also in a numbered group. `service_day` is derived as: if the publisher
+  led a weekday on the check-out date, that day; else if in a numbered group, Saturday; else `unknown`.
+  Basis is `assumed` unless unambiguous.
+- Later (not v1): optional `saturday_leaders(date, group_no, publisher_id)` so we can measure how often the
+  check-out is made by that day's actual leader.
+
+## 6. Data model (draft headings)
+
+### `coverage.db` (shareable; contains no names, ever)
+
+| Table | Columns |
+|---|---|
+| `maps` | `map_number` (PK), `map_type`, `locality_type`, `place`, `map_name`, `distance_band`, `distance_band_source`, `in_coverage` (false for 01 and R00), `hold_flag`, `hold_reason` |
+| `publishers` | `publisher_id` (PK), `first_seen`, `last_seen` |
+| `assignments` | `assignment_id`, `map_number`, `publisher_id`, `check_out`, `check_in`, `days_out`, `status` (returned / out / needs_review), `campaign_flag` (as exported; no campaign periods), `assignment_kind` (group / personal_assumed / unknown), `group_no`, `group_basis`, `service_day`, `lead_days`, `lead_basis`, `same_day_flag`, `data_flag`, `load_id` |
+| `group_membership` | `publisher_id`, `group_no`, `valid_from`, `valid_to`, `basis`, `load_id` |
+| `day_leaders` | `service_day`, `publisher_id`, `valid_from`, `valid_to`, `load_id` |
+| `map_tags` | `map_number`, `tag` (e.g. flat, hilly, busy road), `tag_source`, `noted_on` |
+| `pending_assignments` | `pending_id`, `map_number`, `group_no`, `service_day`, `entered_on`, `cleared_on`, `note` |
+| `annotations` | `annotation_id`, `scope_type` (map / place / group / overall), `scope_key`, `date_from`, `date_to`, `trigger` (rule name or "manual"), `reason_text`, `source` (rule / ai / human), `status` (suggested / confirmed / dismissed), `created_on`, `updated_on` |
+| `data_loads` | `load_id`, `source_type`, `source_file`, `data_as_of`, `loaded_at`, `rows_in`, `rows_changed` |
+| `group_labels` | `group_key` (e.g. `SAT-1`, `WED`), `label` (e.g. "Saturday Group 1"), `short_label` (e.g. "Sat G1"), `sort_order`, `valid_from`, `valid_to` |
+
+`assignment_kind`: `group` when the publisher belonged to a group at check-out (inside the reliable window),
+`personal_assumed` when they did not (rare; a leader sometimes allows a personal assignment), otherwise `unknown`.
+Personal assignments are left out of group variation and group comparisons.
+
+### `identity.db` (outside the project; names live here only)
+
+| Table | Columns |
+|---|---|
+| `people` | `publisher_id` (PK, random opaque ID), `display_name`, `active` |
+| `aliases` | `alias_text`, `publisher_id` |
+| `import_unmatched` | `name_text`, `first_seen`, `row_count`, `resolution` |
+
+Only the Groups and Import routes read it (to show and match names). Metrics, reports, the insight pack and the
+what-to-assign screen work from `publisher_id` and group labels in `coverage.db` only.
+
+## 7. Questions the tool answers (definitions)
+
+Plain-language description first, then the column heading.
+
+| Theme | Measure | Description | Heading |
+|---|---|---|---|
+| Whole territory | Time for a complete pass | Days for every map in scope to be covered once, in a rolling window. "All maps" is the main pass; the same figure is also shown per locality type and per place | `pass_days`, `pass_progress_pct` |
+| Single map | Days out | Check-out to check-in. It is a booking length, **not** effort | `days_out` |
+| | Days between coverings | Previous check-in to next check-out on the same map | `days_between_cover` |
+| | Days since covered | Last check-in to today (maps out now are shown as "out", not as gaps) | `days_since_covered` |
+| | Times covered | In the last 12 months | `times_covered_12m` |
+| Balance | Evenness | Spread between the most and least recently covered maps, overall and per place | `gap_spread_days` |
+| | Needs attention | Longest since covered, or out unusually long | `needs_attention_flag` |
+| Groups (last 12 months only) | Coverage pace | Maps checked out per month, average days out, average gap on the maps they work, per group. No group-size adjustment: size is out of scope and depends on who is available on the day. Say so in the report | `maps_per_month`, `avg_days_out` |
+| | Saturday groups side by side | Compare Group 1 to N; supports "what if we restructure" later | `group_no` |
+| Assigning habit | Lead days | Days from check-out to the service day's next working date. Goal: assign at least a day before. Same-day assignment is treated as avoidable and reported as a **percentage of assignments by service day, never by person** | `lead_days`, `same_day_pct` |
+| Trends | Month by month and rolling 12 months | Every figure above | `month`, `rolling_12m` |
+
+Notes: Friday is the most common check-out day (294 of 1,146), which fits a "day before Saturday" habit.
+The export's `Count` column (the user thinks it is "times done in the year starting 1 September") does not match a simple
+tally of check-outs (about 9 of 70 maps match since 1 Sept). Keep `Count` as exported, compute our own figure,
+and show both until the difference is understood. Campaigns are **not** modelled as periods; keep only the
+exported flag.
+
+## 8. "What to assign" helper
+
+Input: a group (number, or weekday) and an optional request. Output: a ranked shortlist, each with reasons in
+plain words, for example *"Not covered for 214 days. This group last had this area 19 months ago.
+Matches: close to town (assumed)."*. No hidden score.
+
+1. **Coverage need.** The longer since a map was last covered, the higher it ranks. Maps currently out are excluded.
+2. **Variety for the group.** Maps and places the group has not worked for a long time rank higher, recently worked ones lower.
+   Uses the group's history only inside the reliable window; say when there is not enough history.
+3. **Request match.** Each request is a **must** (filter) or a **prefer** (nudge).
+   - *Distance to town:* from `distance_band`, derived from locality type and place. Start with City, SemiRural, Township,
+     Rural, nearest first, labelled `assumed` until the user confirms or reorders.
+   - *Terrain (flat, hilly):* the tool does not know terrain. It uses `map_tags` entered by the user and says
+     "N maps tagged flat, the rest unknown". It never guesses.
+4. **Exclusions.** `hold_flag` maps are never suggested. Maps in `pending_assignments` are treated as out.
+5. **Requests come from group leaders.** A personal assignment is a rare manual exception the user enters.
+
+Read-only: the user assigns in the existing app. The tool shows data as of the last import and prompts to add
+anything assigned since (by either coordinator) to the pending list.
+
+## 9. Anomalies, insights and human reasons (key design concept)
+
+Goal: regularly surface things that look unusual, let the coordinator explain them, and keep the explanations.
+
+**Monthly loop**
+
+1. **Code computes** all metrics and **rule-based flags**, for example: a map out much longer than the 75th percentile,
+   a map or place not covered for a long time, a group's share changing sharply against its own previous quarter,
+   a rise in same-day assignments, data-quality issues. Thresholds live in `config.toml`.
+2. **Insight pack.** The tool writes a name-free summary (markdown or JSON) holding the numbers, the flags, the
+   existing confirmed reasons, and the data limits (for example, "group data starts at ..."). This is the **only**
+   thing ever shown to an AI. It is generated to a file first, so there is no API key and no live connection at the start.
+3. **AI drafts** short plain-language commentary and, for each flag, a question to the coordinator
+   (for example, "Group 3's pace dropped in November. Is there a known reason?"). It must not invent causes.
+   Its drafts are saved as annotations with `source = ai`, `status = suggested`.
+4. **Human reviews** on the Notes screen: confirm, edit, dismiss, or add a reason of their own
+   (`source = human`, `status = confirmed`), optionally with a date range ("road closed 3 to 20 Nov").
+5. **Report** includes confirmed notes beside the relevant figure. Unexplained flags are listed under "Needs a reason",
+   or hidden, depending on a setting.
+6. **Memory.** Confirmed reasons are included in later insight packs so the same anomaly is not asked about twice
+   and recurring causes become visible.
+
+An AI API call may be added later, but only with the same name-free pack.
+
+## 10. Screens
+
+| Screen | Purpose |
+|---|---|
+| **Import** | Drop in the files, preview changes, resolve unmatched names, confirm |
+| **Groups** | See Group 1 to N, move people, export the list (names are shown here and on Import only, masked by default; they come from `identity.db`) |
+| **Week** | Edit each weekday's leader (carry-forward), see days with no group |
+| **Quick answers** | The key measures as saved views, filterable by place, group and period |
+| **What to assign** | The helper in section 8 |
+| **Pending** | One-line entry for maps assigned since the last download |
+| **Notes** | Flags, AI drafts, human reasons (section 9) |
+| **Report** | Preview and save the monthly PDF; email sending later |
+
+## 11. Monthly report (PDF to the recipient role)
+
+Same layout every month. Every figure has a one-line definition under it. Footer: data as of, built on.
+**No person's name appears anywhere in the report.** Groups are always shown by label.
+
+### Group labels (one scheme for screens, reports and exports)
+
+Defined once in `group_labels`, never built ad hoc, and never containing a person's name (so a change of leader
+does not change the label).
+
+| What | Label | Short form (tight tables) |
+|---|---|---|
+| Weekday group | "Monday group" ... "Friday group", "Sunday group" | Mon, Tue, ... Sun |
+| Saturday numbered group | "Saturday Group 1", "Saturday Group 2", ... | Sat G1, Sat G2, ... |
+| All weekday groups together | "Weekday groups (combined)" | Weekdays |
+| Personal assignment (assumed) | "Personal (assumed)" | Personal |
+| Publisher not in any group record | "No group recorded" | None |
+| Before group records began | "Before group records" | Pre-groups |
+
+Notes:
+- Each weekday group is effectively one leader, so a per-weekday line in a report points at one person's pattern.
+  Default the report to the combined weekday line; per-day lines stay available in the app. The user may choose otherwise.
+- If Saturday groups are added or removed, add or close a `group_labels` row. Old reports keep the labels of the day.
+- **Name-leak check:** before any PDF or export is saved, scan its text against every `display_name` and alias in
+  `people` and block the output if one is found. Human notes (section 9) are free text, so this check also covers them,
+  and the Notes screen warns when a note contains a known name.
+
+1. Headline: maps covered this month, % of maps covered in the last 12 months, progress through the current pass.
+2. Balance: coverage by place and locality type, plus the five maps longest since covered.
+3. Groups (last 12 months only): Saturday Groups 1 to N side by side; weekday groups combined as one "Weekdays"
+   line (each weekday group is effectively one person, so do not show them separately in the report).
+4. Assigning habit: same-day assignment % by service day.
+5. Trend: last 12 months of the main figures.
+6. Notes: confirmed reasons, then "Needs a reason".
+7. Data notes: maps out a long time, rows needing review, group-data limits and basis labels.
+
+## 12. Build plan
+
+| Phase | Deliverable |
+|---|---|
+| **0** | Skeleton, config, `.gitignore`, the two-file split and `core/identity/` boundary, random IDs, `check-leaks` command and pre-commit hook, `make-demo` (synthetic), canary-name test, SQLite migrations, tests running. **No real data is loaded until the canary test passes** |
+| **1** | Import pipeline for all four sources, name-free `inspect` command, `data_loads`, data checks, Import screen (ask the user for files as described in section 4a) |
+| **2** | Core metrics as SQL views and the Quick answers screen |
+| **3** | Groups and Week screens (edit and export), carry-forward leaders, 12-month rule |
+| **4** | What to assign helper, Pending, map tags and distance bands |
+| **5** | Anomaly rules, annotations, insight pack, Notes screen |
+| **6** | Monthly PDF |
+| **7** | Later: hosting and iPhone home-screen app, email sending, optional Postgres/Supabase, Saturday leader alignment |
+
+## 13. Working agreements for the AI
+
+- Read this file first. Build one phase at a time and keep the app runnable after each step.
+- Never put real names, emails or real data in code, tests, logs, commit messages or examples. Use synthetic data.
+  The AI assistant itself is a remote service: do not open or print anything in the identity folder (`identity.db`, `inbox/`; they contain names) and do not
+  paste them into chat. Ask the user for the file (section 4a) and for the name-free `inspect` output, headings or counts,
+  and develop against the synthetic sample data.
+- Do not weaken the leak protections in section 2a. Do not add a name column to `coverage.db` or import `core/identity/` outside the allowed routes.
+- Never output a person's name in a report, PDF, email, export for others, or insight pack. Use group labels (section 11).
+- Label every inferred value `assumed` and every unknown value `unknown`. Do not fill gaps silently.
+- Write SQL for measures so they can be checked by hand. Add a test for each metric definition.
+- Keep wording plain. Keep screens uncluttered. When a list is clearer than a diagram, use a list.
+- When a requirement is unclear, ask one focused question, then record the answer below.
+
+## 14. Open items
+
+- Confirm the actual date the current groups started (default window starts 2025-12-07).
+- Confirm distance order (City, SemiRural, Township, Rural) and whether finer ordering inside City is wanted.
+- Meaning of `Count` in the status export (see section 7).
+- Whether the second coordinator's assignments can be detected sooner than the next download.
+- Where the Saturday leader list will come from, if the leader-alignment measure is wanted.
+- How to treat the 20 unmatched publisher names (261 rows): alias, former/other, or ignore.
+- Report recipient and send schedule (day of month).
+
+## 15. Decisions log
+
+| Date | Decision |
+|---|---|
+| 2026-12-07 | Project name Malavers.MapCoverage, folder `C:\Code\Personal\Malavers\Malavers.MapCoverage` (corrected the same day: the brief first said `C:\Code\Personal\Malavers.MapCoverage`; the real folder follows the `C:\Code\Personal\Malavers\` layout, with `Malavers.MapCoverage.code-workspace` at `C:\Code\Personal`) |
+| 2026-12-07 | Session routine borrowed from Michael's other projects: `/start` and `/end` skills, `docs/HANDOVER.md` (where it stands, what's next), `.local/inbox/` for notes only. Raw data exports never go in `.local/inbox/`; they go in the identity inbox (section 2a) |
+| 2026-12-07 | Python 3.13 with `venv` (already installed; `uv` is not installed and not needed) |
+| 2026-12-07 | GitHub repo `malavers/Malavers.MapCoverage` (private), second account added as collaborator |
+| 2026-12-07 | Python + SQLite + FastAPI/Jinja/htmx; run locally from VS Code; iPhone app later |
+| 2026-12-07 | Names may be stored and used inside the local app, but only in a separate `identity.db` outside the project folder; `coverage.db` never holds a name; no name ever appears in reports or goes to an AI. Remote hosting would make names sensitive data |
+| 2026-12-07 | Leak protection is structural and built in at Phase 0: two files, one code boundary, random IDs, leak scanner, synthetic demo data, canary-name test |
+| 2026-12-07 | Reports use one label scheme (Monday group, Saturday Group 1, Weekday groups (combined), ...) plus a name-leak check before saving |
+| 2026-12-07 | Saturday groups = the 5 groups in the Deckhand export; weekday leaders carry forward until changed |
+| 2026-12-07 | Group comparisons limited to the reliable window (about 12 months); older data is map-level only |
+| 2026-12-07 | Group size is out of scope; campaigns are not modelled as periods |
+| 2026-12-07 | Anomalies get human reasons; AI only drafts from a name-free insight pack |

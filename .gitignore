@@ -1,0 +1,56 @@
+# Data: coverage.db and backups live in data/ and are never committed (brief 2a)
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Raw exports contain names: they belong in the identity inbox outside this folder, never here
+*.xlsx
+*.xls
+*.csv
+*.html
+!app/templates/**/*.html
+# identity files anywhere, but not the core/identity/ code package
+identity*.db*
+/identity*
+/inbox/
+# Synthetic test fixtures (canary names, fake maps) are committed; the leak scan still checks them
+!tests/fixtures/**
+
+# Outputs can hold real figures
+reports/
+*.pdf
+logs/
+*.log
+insight-pack*
+
+# Config and secrets (config.example.toml is tracked)
+config.toml
+.env
+.env.*
+
+# Local working material: notes inbox and its archive, scratch
+.local/
+.temp/
+.claude/settings.local.json
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Editors and OS
+.vs/
+.idea/
+.DS_Store
+Thumbs.db
