@@ -20,11 +20,13 @@ from pathlib import Path, PurePosixPath
 from core.config import PROJECT_ROOT, load_config
 from core.identity import IdentityError, open_identity_readonly
 from core.leakscan import ScanResult, scan
+from core.vault import check_vault_bytes
 
 BLOCKED_SUFFIXES = {".db", ".sqlite", ".sqlite3", ".xlsx", ".xlsm", ".xls", ".csv", ".pdf", ".html", ".htm"}
 BLOCKED_NAMES = {"config.toml", ".env"}
 ALLOWED_PREFIXES = ("tests/fixtures/",)  # synthetic fixtures; still scanned for names
 ALLOWED_HTML_PREFIXES = ("app/templates/",)
+VAULT_PATH = "vault/mapcoverage.vault"  # committed only once check_vault_bytes says it is encrypted
 
 HOOK = """#!/bin/sh
 # Installed by "check-leaks --install-hook" (brief 2a). Never bypass with --no-verify.
@@ -68,8 +70,8 @@ def blocked_reason(rel: str) -> str | None:
     name, suffix = path.name.lower(), path.suffix.lower()
     if rel.startswith("private/"):
         return "private/ holds real data and never leaves this laptop"
-    if rel.startswith("vault/"):
-        return "the vault format is not built yet; nothing may be committed there"  # until vault save exists
+    if rel.startswith("vault/") and rel != VAULT_PATH:
+        return f"only {VAULT_PATH} may be committed under vault/"
     if rel.startswith(ALLOWED_PREFIXES):
         return None
     if name in BLOCKED_NAMES or name.startswith(".env."):
@@ -96,9 +98,12 @@ def check_staged(repo: Path, source: NameSource) -> tuple[list[str], ScanResult]
     with tempfile.TemporaryDirectory(prefix="check-leaks-") as tmp:
         root = Path(tmp)
         for rel in staged:
+            content = _git(repo, "show", f":{rel}")
+            if rel == VAULT_PATH and (reason := check_vault_bytes(content)):
+                blocked.append(f"{rel}: blocked (not a properly encrypted vault: {reason})")
             target = root / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(_git(repo, "show", f":{rel}"))
+            target.write_bytes(content)
         result = scan([root], source.names, display_root=root)
     return blocked, result
 

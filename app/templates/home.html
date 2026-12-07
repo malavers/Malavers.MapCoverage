@@ -1,5 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
+{% if vault and vault.state in ("vault_newer", "local_changed", "conflict") %}
+  <div class="banner">
+    {% if vault.state == "vault_newer" %}
+      The vault is newer than this laptop{% if vault.vault_saved_at %} (saved {{ vault.vault_saved_at | nice_time }}){% endif %}.
+      <a class="button" href="/vault">Open the vault</a>
+    {% elif vault.state == "local_changed" %}
+      This laptop has changes not in the vault. <a class="button" href="/vault">Save to vault</a>
+    {% else %}
+      This laptop and the vault both changed. <a class="button" href="/vault">Sort it out</a>
+    {% endif %}
+  </div>
+{% endif %}
 <h1>Data as of</h1>
 
 {% if not freshness.db_exists %}

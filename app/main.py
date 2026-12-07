@@ -1,20 +1,24 @@
 """FastAPI app. Run: uvicorn app.main:app --reload, then open http://localhost:8000.
 
 Routes here open coverage.db only. Only the Groups and Import routes (later) may use core.identity (brief 2a).
+The Vault routes go through core.vault, which copies both databases as sealed bytes and never reads a name.
+The passphrase is taken from the form, used, and dropped: never logged, stored or sent back to the page.
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from core.config import Config, load_config
 from core.freshness import read_freshness
+from core.vault import CONFLICT, Vault, VaultError
+from core.vault_git import publish_vault
 
 APP_DIR = Path(__file__).resolve().parent
 
@@ -24,12 +28,26 @@ def nice_date(day: date) -> str:
     return f"{day.day} {day:%b %Y}"
 
 
+def nice_time(moment: datetime) -> str:
+    """7 Dec 2026 19:40, in this laptop's time zone"""
+    local = moment.astimezone()
+    return f"{local.day} {local:%b %Y %H:%M}"
+
+
 def create_app(cfg: Config | None = None) -> FastAPI:
     cfg = cfg or load_config()
     app = FastAPI(title="Map Coverage", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=APP_DIR / "templates")
     templates.env.filters["nice_date"] = nice_date
+    templates.env.filters["nice_time"] = nice_time
+    vault = None if cfg.is_demo else Vault.from_config(cfg)
+
+    def vault_status():
+        try:
+            return vault.status() if vault else None
+        except VaultError:
+            return None
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):
@@ -37,8 +55,56 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return templates.TemplateResponse(
             request,
             "home.html",
-            {"freshness": freshness, "demo": cfg.is_demo, "limit_days": cfg.freshness_limit_days},
+            {
+                "freshness": freshness,
+                "demo": cfg.is_demo,
+                "limit_days": cfg.freshness_limit_days,
+                "vault": vault_status(),
+            },
         )
+
+    def vault_page(request: Request, *, message: str | None = None, error: str | None = None):
+        status = vault_status()
+        if vault is not None and status is None:
+            error = error or "The vault file or this laptop's data could not be read."
+        return templates.TemplateResponse(
+            request,
+            "vault.html",
+            {"demo": cfg.is_demo, "vault": status, "message": message, "error": error},
+            status_code=400 if error else 200,
+        )
+
+    @app.get("/vault", response_class=HTMLResponse)
+    def vault_get(request: Request):
+        return vault_page(request)
+
+    @app.post("/vault/save", response_class=HTMLResponse)
+    def vault_save(
+        request: Request,
+        passphrase: str = Form(""),
+        passphrase_again: str = Form(""),
+        replace_anyway: bool = Form(False),
+    ):
+        if vault is None:
+            return vault_page(request, error="Demo mode does not use the vault.")
+        status = vault.status()
+        if not status.vault_exists and passphrase != passphrase_again:
+            return vault_page(request, error="The two passphrases differ. Nothing was saved.")
+        try:
+            header = vault.save(passphrase, force=replace_anyway and status.state == CONFLICT)
+        except VaultError as exc:
+            return vault_page(request, error=f"Not saved: {exc}")
+        return vault_page(request, message=publish_vault(vault.vault_file, header.saved_at).message)
+
+    @app.post("/vault/open", response_class=HTMLResponse)
+    def vault_open(request: Request, passphrase: str = Form(""), replace_anyway: bool = Form(False)):
+        if vault is None:
+            return vault_page(request, error="Demo mode does not use the vault.")
+        try:
+            vault.open(passphrase, force=replace_anyway and vault.status().state == CONFLICT)
+        except VaultError as exc:
+            return vault_page(request, error=f"Not opened: {exc}")
+        return vault_page(request, message="Opened. This laptop now has the vault's data.")
 
     @app.get("/health")
     def health():

@@ -35,6 +35,15 @@ update this file at each `/end`.
   shell command whose text mentions `private/`, so edit docs with the editor); `CLAUDE.md`, `/start`, `/end`, brief
   and README updated. 86 tests pass. **Not built yet:** vault save/open, start shortcut, import-then-delete.
 
+- **7 December, later session: vault built** (decisions log, two rows). `core/vault.py` (scrypt + AES-256-GCM, plain
+  authenticated header with no names, `vault-state.json` for status, conflicts refused unless ticked, replaced data
+  kept in `private/previous/`), `core/vault_git.py` (commit and push only the vault file, personal identity only),
+  `vault` CLI, hook lets `vault/mapcoverage.vault` through only after an encryption check, app home banner + `/vault`
+  page (mock-up approved), `Start Map Coverage.cmd` + VS Code task (pull, start on 127.0.0.1, open browser).
+  `core/vault.py` and its test joined the identity allow-list (Michael chose this over moving it into
+  `core/identity/`). New dependencies: `cryptography`, `python-multipart` (run `pip install -e ".[dev]"` on the other
+  laptop). 109 tests pass. **Not yet tried with real data**: no vault file exists until Michael's first save.
+
 ## What's next
 
 1. ~~**Michael**: move the 12 files into `private\inbox\`~~ `.local\inbox\` was empty at the second `/end`
@@ -44,10 +53,8 @@ update this file at each `/end`.
 3. **Michael** (2 min): create a Bitwarden entry with a strong passphrase for the vault (needed when the vault exists).
 4. **Michael** (1 min): confirm the date the current groups started (`group_reliable_from`, default 2025-12-07).
 5. **Michael** (2 min): confirm the business account is a collaborator on the GitHub repo.
-6. **Claude**: the vault, before any real import: `vault save` / `vault open` (encrypted bundle of `identity.db` +
-   `coverage.db`, passphrase prompted in the app, never stored; refuses to overwrite newer local data), the hook
-   letting `vault/mapcoverage.vault` through only after checking it is encrypted, a "Start Map Coverage" shortcut
-   (double-click and VS Code task), and app prompts (open vault when newer; "Save to vault" when there are changes).
+6. ~~**Claude**: the vault~~ Built (see above). **Michael**, once there is real data: first "Save to vault" (asks
+   twice), then on the other laptop `pip install -e ".[dev]"` and double-click `Start Map Coverage.cmd`.
 7. **Claude**: Phase 1: the name-free `inspect` command (run from the app or the shortcut on `private\inbox\`),
    parsers adjusted to the real layouts (stop and ask where they differ), import that deletes raw files once
    confirmed, diff-based re-import, data checks, pending detection, multi-file schedule import, Import screen. Route

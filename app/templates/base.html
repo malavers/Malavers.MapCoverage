@@ -9,7 +9,7 @@
 <body>
   <header>
     <span class="brand">Map Coverage</span>
-    {% if demo %}<span class="badge">Demo data</span>{% endif %}
+    {% if demo %}<span class="badge">Demo data</span>{% else %}<a class="nav" href="/vault">Vault</a>{% endif %}
   </header>
   <main>
     {% block content %}{% endblock %}

@@ -61,7 +61,10 @@ def test_report_output_never_shows_the_name(identity_dir: Path, tmp_path: Path, 
         ("core/db.py", False),
         ("private/notes.txt", True),
         ("private/identity/identity.db", True),
-        ("vault/mapcoverage.vault", True),
+        ("vault/mapcoverage.vault", False),  # allowed by path; its content is checked in staged mode
+        ("vault/mapcoverage.vault.tmp", True),
+        ("vault/coverage.db", True),
+        ("vault/notes.txt", True),
         ("config.example.toml", False),
     ],
 )

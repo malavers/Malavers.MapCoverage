@@ -14,9 +14,16 @@ private\            never leaves this laptop (git-ignored, blocked by the commit
 vault\mapcoverage.vault   both databases, encrypted, for moving between laptops (committed)
 ```
 
-Names live only in `identity.db`. Moving to the other laptop: save to the vault in the app, commit and push; on the
-other laptop pull and start the app, which asks for the vault passphrase (kept in Bitwarden). One laptop at a time.
-See brief section 2a. (The vault, the start shortcut and import-then-delete are being built.)
+Names live only in `identity.db`. Moving to the other laptop (one laptop at a time, brief section 2a):
+
+1. On this laptop: **Save to vault** in the app (it asks for the passphrase from Bitwarden). It encrypts both
+   databases, then commits and pushes only the vault file.
+2. On the other laptop: double-click **Start Map Coverage.cmd** (or run the VS Code task "Start Map Coverage"). It
+   pulls, starts the app and opens the browser; the app shows "The vault is newer" with **Open the vault**.
+
+If both laptops changed since they were last in step, the app says so and does nothing until you tick "Go ahead
+anyway"; the data it replaces is kept in `private\previous\`. The same from a terminal: `vault status`,
+`vault save`, `vault open`. (Import-then-delete is still being built.)
 
 ## Set up (Windows, once)
 
@@ -59,10 +66,13 @@ make-demo --force
 
 ## Run
 
+Double-click `Start Map Coverage.cmd`, or:
+
 ```powershell
 uvicorn app.main:app --reload            # real data (private\coverage.db)
 $env:APP_MODE = "demo"; uvicorn app.main:app --reload   # demo data; never opens identity.db
 ```
 
-Then open <http://localhost:8000>. To try it on the iPhone over home Wi-Fi, add `--host 0.0.0.0` and open
-`http://<laptop IP>:8000`.
+Then open <http://localhost:8000>. To try it on the iPhone over home Wi-Fi, use demo mode only, add
+`--host 0.0.0.0` and open `http://<laptop IP>:8000`. With real data the app stays on this laptop (127.0.0.1): its
+Vault screen can replace the databases.

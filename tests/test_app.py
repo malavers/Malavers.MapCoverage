@@ -18,7 +18,9 @@ from core.freshness import read_freshness
 def cfg(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("APP_MODE", raising=False)
     base = load_config(PROJECT_ROOT / "config.example.toml")
-    return replace(base, private_dir=tmp_path / "private", demo_dir=tmp_path / "demo")
+    return replace(
+        base, private_dir=tmp_path / "private", demo_dir=tmp_path / "demo", vault_file=tmp_path / "vault" / "v.vault"
+    )
 
 
 def test_home_with_no_data(cfg):
@@ -65,3 +67,59 @@ def test_health(cfg):
 
 def test_nice_date():
     assert nice_date(date(2026, 3, 7)) == "7 Mar 2026"
+
+
+# ---- vault screens (synthetic bytes only; the passphrase never comes back in a page) --------------------------------
+
+PASS = "correct horse battery staple"
+
+
+def make_db(path: Path, marker: str) -> bytes:
+    """A real, empty coverage.db with a marker table (the home page reads it), returned as bytes for comparing."""
+    conn = open_coverage(path)
+    conn.execute("CREATE TABLE marker (x TEXT)")
+    conn.execute("INSERT INTO marker VALUES (?)", (marker,))
+    conn.commit()
+    conn.close()
+    return path.read_bytes()
+
+
+def test_vault_first_save_then_open_on_another_laptop(cfg, tmp_path):
+    data = make_db(cfg.coverage_db, "synthetic coverage")
+    client = TestClient(create_app(cfg))
+    assert "This laptop has changes not in the vault" in client.get("/").text
+
+    page = client.post("/vault/save", data={"passphrase": PASS, "passphrase_again": "typo " + PASS})
+    assert page.status_code == 400 and "differ" in page.text and not cfg.vault_file.exists()
+
+    page = client.post("/vault/save", data={"passphrase": PASS, "passphrase_again": PASS})
+    assert page.status_code == 200 and "not in a git repository" in page.text  # saved; tmp folder is not a repo
+    assert PASS not in page.text and cfg.vault_file.exists()
+    assert "in step" in client.get("/vault").text
+
+    other = replace(cfg, private_dir=tmp_path / "other")
+    client_b = TestClient(create_app(other))
+    assert "The vault is newer than this laptop" in client_b.get("/").text
+    assert client_b.post("/vault/open", data={"passphrase": "wrong one"}).status_code == 400
+    page = client_b.post("/vault/open", data={"passphrase": PASS})
+    assert "Opened" in page.text and other.coverage_db.read_bytes() == data
+
+
+def test_vault_conflict_needs_the_tick_box(cfg, tmp_path):
+    a = make_db(cfg.coverage_db, "laptop A")
+    TestClient(create_app(cfg)).post("/vault/save", data={"passphrase": PASS, "passphrase_again": PASS})
+    other = replace(cfg, private_dir=tmp_path / "other")
+    b = make_db(other.coverage_db, "laptop B, never in step")
+    client_b = TestClient(create_app(other))
+    assert "both changed" in client_b.get("/").text
+
+    assert client_b.post("/vault/open", data={"passphrase": PASS}).status_code == 400
+    assert other.coverage_db.read_bytes() == b
+    client_b.post("/vault/open", data={"passphrase": PASS, "replace_anyway": "true"})
+    assert other.coverage_db.read_bytes() == a
+    assert (other.private_dir / "previous" / "coverage.db").read_bytes() == b
+
+
+def test_demo_mode_has_no_vault(cfg):
+    page = TestClient(create_app(replace(cfg, app_mode="demo"))).get("/vault")
+    assert "Demo mode does not use the vault" in page.text

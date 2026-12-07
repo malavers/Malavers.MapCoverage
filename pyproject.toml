@@ -15,11 +15,14 @@ dependencies = [
     "matplotlib>=3.9",
     "reportlab>=4.2",
     "pypdf>=5.1",  # leak scanner reads PDF text
+    "cryptography>=44",  # vault: scrypt + AES-256-GCM
+    "python-multipart>=0.0.20",  # FastAPI form posts (vault passphrase)
 ]
 
 [project.scripts]
 make-demo = "core.demo.make_demo:main"
 check-leaks = "core.check_leaks:main"
+vault = "core.vault_cli:main"
 
 [project.optional-dependencies]
 dev = [
@@ -63,3 +66,5 @@ ban-relative-imports = "all"  # so "from . import identity" cannot slip past the
 "core/check_leaks.py" = ["TID251"]  # reads known names, read-only, for the leak scan
 "tests/test_check_leaks.py" = ["TID251"]
 "core/ingest/pipeline.py" = ["TID251"]  # swaps names for IDs before anything reaches coverage.db
+"core/vault.py" = ["TID251"]  # copies identity.db as sealed bytes into the encrypted vault; never opens it as a database
+"tests/test_vault.py" = ["TID251"]

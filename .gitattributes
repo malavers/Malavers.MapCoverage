@@ -2,3 +2,5 @@
 * text=auto eol=lf
 *.png binary
 *.pdf binary
+*.vault binary
+*.cmd text eol=crlf

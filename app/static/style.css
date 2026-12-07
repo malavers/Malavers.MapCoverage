@@ -14,3 +14,15 @@ tr.stale td:last-child { color: var(--warn); }
 .definition, .empty { color: var(--muted); font-size: .9rem; }
 .warn { background: var(--warn-bg); color: var(--warn); padding: .5rem .75rem; border-radius: .25rem; }
 footer { max-width: 40rem; margin: 1rem auto; padding: 0 1rem; color: var(--muted); font-size: .85rem; }
+.nav { margin-left: auto; color: var(--accent); }
+.banner { background: var(--warn-bg); color: var(--warn); padding: .75rem; border-radius: .25rem; margin-bottom: 1rem; }
+.ok { background: #e8f4ec; color: #1d5a32; padding: .5rem .75rem; border-radius: .25rem; }
+.button, button { display: inline-block; margin-top: .5rem; padding: .5rem 1rem; border: 0; border-radius: .25rem;
+  background: var(--accent); color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
+.buttons { display: flex; gap: .75rem; flex-wrap: wrap; }
+form label { display: block; margin: .75rem 0 .25rem; }
+form input[type=password] { width: 100%; padding: .5rem; font: inherit; border: 1px solid var(--line); border-radius: .25rem; }
+form label.check { display: flex; gap: .5rem; align-items: flex-start; color: var(--warn); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; }
+dt { color: var(--muted); }
+dd { margin: 0; }

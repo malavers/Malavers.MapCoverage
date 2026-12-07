@@ -26,6 +26,7 @@ class ConfigError(ValueError):
 class Config:
     private_dir: Path
     demo_dir: Path
+    vault_file: Path
     app_mode: str
     group_reliable_from: date
     freshness_limit_days: int
@@ -89,6 +90,7 @@ def load_config(path: Path | None = None, project_root: Path = PROJECT_ROOT) -> 
     try:
         private_dir = Path(raw.get("private_dir", PRIVATE_DIR_NAME))
         demo_dir = Path(raw.get("demo_dir", "data/demo"))
+        vault_file = Path(raw.get("vault_file", "vault/mapcoverage.vault"))
         app_mode = os.environ.get("APP_MODE") or raw.get("app_mode", "normal")  # APP_MODE=demo wins
         group_reliable_from = raw["group_reliable_from"]
     except KeyError as exc:
@@ -102,11 +104,14 @@ def load_config(path: Path | None = None, project_root: Path = PROJECT_ROOT) -> 
         private_dir = project_root / private_dir
     if not demo_dir.is_absolute():
         demo_dir = project_root / demo_dir
+    if not vault_file.is_absolute():
+        vault_file = project_root / vault_file
     check_identity_dir(private_dir / "identity", project_root)
 
     return Config(
         private_dir=private_dir,
         demo_dir=demo_dir,
+        vault_file=vault_file,
         app_mode=app_mode,
         group_reliable_from=group_reliable_from,
         freshness_limit_days=int(raw.get("freshness_limit_days", 14)),
