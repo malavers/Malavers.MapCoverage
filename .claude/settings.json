@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(//c/MapCoverage-Identity/**)",
+      "Read(//C:/MapCoverage-Identity/**)",
+      "Edit(//c/MapCoverage-Identity/**)",
+      "Edit(//C:/MapCoverage-Identity/**)",
+      "Read(**/*.xlsx)",
+      "Bash(*MapCoverage-Identity*)",
+      "PowerShell(*MapCoverage-Identity*)",
+      "Bash(git add .)",
+      "Bash(git add -A*)",
+      "Bash(git add --all*)",
+      "Bash(*--no-verify*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(gh *)"
+    ]
+  }
+}

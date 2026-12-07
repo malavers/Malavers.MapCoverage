@@ -1,0 +1,26 @@
+# Copy to config.toml (git-ignored) and adjust. Non-secret settings only; secrets go in .env.
+
+# Folder for identity.db and the raw-download inbox. Names live here only (brief 2a).
+# Must be OUTSIDE this project folder and outside any cloud-synced folder (OneDrive, Dropbox, iCloud).
+identity_dir = 'C:\MapCoverage-Identity'
+
+# Folder for coverage.db (no names, ever) and backups. Relative paths are from the project folder.
+data_dir = "data"
+
+# "normal" or "demo". Demo mode refuses to open identity.db.
+app_mode = "normal"
+
+# Group data is only reliable from this date (brief section 5). Rows before it get group_no NULL, basis "unknown".
+# Default until Michael confirms the date the current groups started.
+group_reliable_from = 2025-12-07
+
+# Warn and ask for a fresh set of exports when data is older than this many days.
+freshness_limit_days = 14
+
+[report]
+# Recipient is configured as a role; the holder can change.
+recipient_role = "Service Overseer"
+
+[thresholds]
+# Anomaly rules (brief section 9). Filled in during Phase 5.
+long_out_percentile = 75

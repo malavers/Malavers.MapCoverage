@@ -178,7 +178,10 @@ Real files contain names and must stay in the `identity/inbox/` folder outside t
   assigned after the history download. Show it as pending automatically.
 - **Weekday leaders carry forward.** A weekday leader stays the same until changed. A schedule import records a row
   in `day_leaders` only when the leader for that weekday differs from the current one (set `valid_from` to the
-  date in the file, close the previous row). A weekday with no leader for a period is allowed, including Sunday.
+  date in the file, close the previous row). A weekday with no leader for a period is allowed.
+- **Sunday rotates weekly.** Sunday's leader is a small rota taking turns, so it does **not** carry forward: each
+  Sunday whose leader is known gets its own `day_leaders` row (`valid_from` = `valid_to` = that Sunday). A Sunday with
+  no record has leader `unknown`; never fill it from the previous week.
 - **Group snapshots.** Each groups import is compared with the previous snapshot. Changes are stored as dated
   membership rows from the import date. See section 5 for how far back this can be trusted.
 - **Name matching.** Names are normalised (case, accents, punctuation, e.g. two spellings of one surname) and mapped to a
@@ -438,6 +441,8 @@ Notes:
 - Where the Saturday leader list will come from, if the leader-alignment measure is wanted.
 - How to treat the 20 unmatched publisher names (261 rows): alias, former/other, or ignore.
 - Report recipient and send schedule (day of month).
+- Source for past Sunday leaders: the weekly schedule shows one week only. Michael has data showing Sundays; see its
+  layout through `inspect` in Phase 1 (each week's schedule, or a rota list?).
 
 ## 15. Decisions log
 
@@ -455,3 +460,8 @@ Notes:
 | 2026-12-07 | Group comparisons limited to the reliable window (about 12 months); older data is map-level only |
 | 2026-12-07 | Group size is out of scope; campaigns are not modelled as periods |
 | 2026-12-07 | Anomalies get human reasons; AI only drafts from a name-free insight pack |
+| 2026-12-07 | `publisher_id` is `P` plus 6 random characters (no 0/O/1/I), e.g. `P7KQ2MX`, from `secrets`; the masked display on screens is the ID itself. Python floor raised to 3.13 (code uses `Path.full_match`) |
+| 2026-12-07 | Sunday has a leader, and it rotates weekly among a small rota (Michael). Sunday leaders are stored per Sunday, not carried forward; Mon to Fri still carry forward until changed |
+| 2026-12-07 | Leak scanner split in two: `core/leakscan.py` (pure engine, given names, never opens `identity.db`) and `core/check_leaks.py` (CLI; opens `identity.db` read-only, never creates it). Allow-list additions: `core/check_leaks.py` and `tests/test_check_leaks.py`. Findings show a `publisher_id` or `unmatched-N`, never the name. Names match on whole words after normalising, with hyphens read both as a space and dropped; one-word aliases under 6 letters are counted as skipped. With no `identity.db` the hook still blocks forbidden file types and says names were not checked. `make-demo` deletes its output if the scan finds a name |
+| 2026-12-07 | Canary test (Phase 0) runs a first-form import: parsers in `core/ingest/` (history, status, schedule, groups; they return rows with names and never open a database) and `core/ingest/pipeline.py`, which swaps names for IDs and writes an empty `coverage.db`. Allow-list addition: `core/ingest/pipeline.py`. History rows with an unmatched name are kept with `publisher_id` NULL and `data_flag = unmatched_name`; the name goes to `import_unmatched` in `identity.db`. Group membership from a groups import is `confirmed` from the import date. Report and insight pack are one-page and one-file stand-ins that open `coverage.db` read-only; the report takes a leak-check function from its caller and deletes the PDF if it fails. Logs use a filter that withholds any line containing a known name, re-reading names per line |
+| 2026-12-07 | Identity boundary allow-list lives in one place: `pyproject.toml` per-file-ignores for ruff `TID251`. `tests/test_boundary.py` reads the same list and also forbids naming the identity file outside `core/identity/`. Relative imports are banned so the rule can't be dodged. Expected future entries: the import pipeline, the leak scanner, the Groups and Import routes and their tests; each addition is logged here |

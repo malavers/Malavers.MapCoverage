@@ -1,0 +1,151 @@
+"""Write a synthetic world as look-alike raw exports (brief section 4), for tests and parser development.
+
+These files contain the invented names, like a real inbox would. Write them only to a temporary folder or a test
+fixture folder. Layouts follow the brief; details the brief does not give (title text, the groups page markup,
+the schedule sheet name) are guesses, labelled assumed, to be checked against real inspect output in Phase 1.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+from openpyxl import Workbook
+
+from core.demo.world import Checkout, World
+
+HISTORY_FILE = "Map-History.xlsx"
+STATUS_FILE = "Maps_Export.xlsx"
+SCHEDULE_FILE = "Weekly_Schedule.xlsx"
+GROUPS_FILE = "Groups.html"
+_DAY_NAMES = {
+    "Mon": "Monday",
+    "Tue": "Tuesday",
+    "Wed": "Wednesday",
+    "Thu": "Thursday",
+    "Fri": "Friday",
+    "Sun": "Sunday",
+}
+_ROLE_TAGS = ("[Servant]", "[Elder]", "[Pioneer]")  # ignored by the parser (brief section 4)
+
+
+def dmy(day: date | None) -> str:
+    """Dates are d/m/yyyy text in the real exports."""
+    return f"{day.day}/{day.month}/{day.year}" if day else ""
+
+
+def _written_name(world: World, row: Checkout) -> str:
+    return row.written_name or world.person(row.person_key).name
+
+
+def write_history(world: World, folder: Path) -> Path:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Map-History"
+    ws.append(["Map History"])  # title row; header is on row 2
+    ws.append(["Number", "Name", "Publisher", "Check-out", "Check-in", "Campaign"])
+    for row in world.history:
+        name = row.written_map_name or world.map(row.map_number).name
+        ws.append(
+            [
+                row.map_number,
+                name,
+                _written_name(world, row),
+                dmy(row.check_out),
+                dmy(row.check_in),
+                "Yes" if row.campaign else "",
+            ]
+        )
+    grid = wb.create_sheet("S-13")  # print grid: the parser ignores it
+    grid.append(["S-13", "print grid", world.person(0).name])
+    path = folder / HISTORY_FILE
+    wb.save(path)
+    return path
+
+
+def write_status(world: World, folder: Path) -> Path:
+    latest: dict[str, Checkout] = {}
+    for row in world.history:
+        if row.map_number not in latest or row.check_out >= latest[row.map_number].check_out:
+            latest[row.map_number] = row
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Maps"
+    ws.append(["Maps Export"])
+    ws.append(["Map No.", "Map Type", "Map Name", "Count", "In", "Out", "Assigned", "CheckOut", "CheckIn"])
+    for i, m in enumerate(world.maps):
+        last = latest.get(m.number)
+        if m.number == world.pending.map_number:  # assigned after the history download
+            out, who = world.pending, world.person(world.pending.person_key).name
+            check_out, check_in = world.pending.check_out, last.check_in if last else None
+        elif last and last.check_in is None:  # out now: CheckIn shows the previous return
+            previous = [r for r in world.history if r.map_number == m.number and r.check_in and r is not last]
+            out, who = last, _written_name(world, last)
+            check_out, check_in = last.check_out, max((r.check_in for r in previous), default=None)
+        else:
+            out, who = None, ""
+            check_out, check_in = (last.check_out, last.check_in) if last else (None, None)
+        ws.append(
+            [
+                m.number,
+                m.map_type,
+                m.name,
+                (i * 7) % 5,
+                "" if out else "X",
+                "X" if out else "",
+                who,
+                dmy(check_out),
+                dmy(check_in),
+            ]
+        )
+    ws.append([f"Report Generated: {dmy(world.as_of)} 9:14 AM"])
+    path = folder / STATUS_FILE
+    wb.save(path)
+    return path
+
+
+def write_schedule(world: World, folder: Path) -> Path:
+    monday = world.as_of.toordinal() - world.as_of.weekday()
+    offsets = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sun": 6}  # no Saturday row
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Schedule"
+    ws.append(["Day", "Date", "Time", "Description", "Conductor"])
+    for day, offset in offsets.items():
+        leader = world.leaders.get(day)
+        ws.append(
+            [
+                _DAY_NAMES[day],
+                dmy(date.fromordinal(monday + offset)),
+                "9:30 AM",
+                "Meeting for field service",
+                world.person(leader).name if leader is not None else "",
+            ]
+        )
+    path = folder / SCHEDULE_FILE
+    wb.save(path)
+    return path
+
+
+def write_groups(world: World, folder: Path) -> Path:
+    parts = ["<!DOCTYPE html>", "<html><head><title>Groups</title></head><body>", "<h1>Groups</h1>"]
+    for group_no in world.group_numbers:
+        parts.append(f'<div class="group"><h2>Group {group_no}</h2><ul>')
+        for i, p in enumerate(q for q in world.people if q.group_no == group_no):
+            tag = f" {_ROLE_TAGS[i % len(_ROLE_TAGS)]}" if i % 3 == 0 else ""
+            parts.append(f"<li>{p.name}{tag}</li>")
+        parts.append("</ul></div>")
+    parts.append("</body></html>")
+    path = folder / GROUPS_FILE
+    path.write_text("\n".join(parts), encoding="utf-8")
+    return path
+
+
+def write_all(world: World, folder: Path) -> dict[str, Path]:
+    folder.mkdir(parents=True, exist_ok=True)
+    return {
+        "history": write_history(world, folder),
+        "status": write_status(world, folder),
+        "schedule": write_schedule(world, folder),
+        "groups": write_groups(world, folder),
+    }

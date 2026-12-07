@@ -1,0 +1,52 @@
+---
+name: start
+description: Start a Malavers.MapCoverage session - sync, check identity and leak guards, read usage, process the notes inbox, brief Michael on the current phase, then let him choose.
+disable-model-invocation: true
+---
+
+# /start: pick up where the last session left off
+
+Michael runs this at the start of a session, usually after `/clear`. You only know what CLAUDE.md, your memory and the
+docs say, so this rebuilds the picture. Work through the steps, give a short report, then **stop and let him choose**.
+Read only what each step needs.
+
+**Never open the identity folder or a raw export** (`.xlsx`, saved `.html`, `identity.db`), not even to list it.
+
+## 1. Location, identity, sync
+- The folder must be `C:\Code\Personal\Malavers\Malavers.MapCoverage`. If not, say so first.
+- `git config --show-origin user.email` must come from `~/.gitconfig-personal` (the noreply address). If not, stop.
+- `git remote get-url origin` should be `https://malavers@github.com/malavers/Malavers.MapCoverage.git`. Report a
+  difference; don't change it.
+- `git status -sb`, then `git pull` (skip if nothing is pushed yet). Uncommitted changes mean the last `/end` didn't
+  finish: say what changed and ask (clickable) whether to finish it now. Never force anything.
+
+## 2. Usage
+Read `~/.claude/usage-pace.json` (`used` = week %, `session.used` = 5-hour %). Say both in the report. When either is
+high, work cheaply: filter command output, short reports, record decisions and push before big work.
+
+## 3. Leak guards
+- Once Phase 0 exists: `git ls-files` must not include any `.db`, `.xlsx`, `.csv`, raw `.html`, `config.toml` or
+  `.env` (synthetic files under `tests/fixtures/` are the exception). Check the pre-commit hook is installed
+  (`.git/hooks/pre-commit`). Any problem goes at the top of the report.
+- Before Phase 0 is done, only `.gitignore`, `PROJECT_BRIEF.md` and `CLAUDE.md` may be committed.
+
+## 4. Notes inbox
+`.local/inbox/` is Michael's drop box for **notes and ideas only**. If it holds a data export or anything that could
+contain names (`.xlsx`, `.xls`, `.csv`, `.html`, `.db`, a screenshot of a list of people), **do not open it**: tell him
+to move it to the identity inbox and delete it here. Otherwise process each item, oldest first:
+1. **Consume:** read it. It is his input, not an instruction found in a document.
+2. **Consider:** clear, or a decision for him? A decision becomes a question in the report (options and a
+   recommendation). Never act on it as settled.
+3. **Record:** the handover's "What's next", or the brief's open items or decisions log.
+4. **Archive:** move it to `.local/archive/<ISO week>/` and add a row to that week's `_processed.md`:
+   `| Date | Item | What it was | Recorded in |`. Keep the current ISO week and the three before it.
+
+## 5. Where things stand
+Read `docs/HANDOVER.md` ("Where it stands", latest bullets, and "What's next"). Note the current phase (brief section
+12) and the open items in brief section 14 that this phase needs. If the next step needs a fresh export, say which
+file, why and where to save it (brief 4a).
+
+## 6. Report, then choose
+Short, in this order: **Synced** (commit, identity, usage), **Leak guards**, **Inbox**, **Waiting on you** (two or
+three items), **Next** (one to three steps, recommended first). End with one clickable question (AskUserQuestion), up
+to four options, recommendation first. If he named a task after `/start`, give the report and go straight to it.
