@@ -37,10 +37,8 @@ update this file at each `/end`.
 
 ## What's next
 
-1. **Michael** (2 min): create `private\inbox\` in the repo and move the 12 files there (your own PowerShell, not the
-   chat; Claude is blocked from `private\`):
-   `New-Item -ItemType Directory -Force C:\Code\Personal\Malavers\Malavers.MapCoverage\private\inbox` then
-   `Move-Item C:\Code\Personal\Malavers\Malavers.MapCoverage\.local\inbox\*.xlsx C:\Code\Personal\Malavers\Malavers.MapCoverage\private\inbox\`
+1. ~~**Michael**: move the 12 files into `private\inbox\`~~ `.local\inbox\` was empty at the second `/end`
+   (7 December), so presumably done; Claude cannot check inside `private\`.
 2. **Michael** (5 min): add the latest map status export (`Maps_Export.xlsx`) and the saved groups page to
    `private\inbox\`, so there is one of each source (brief 4a, Phase 1).
 3. **Michael** (2 min): create a Bitwarden entry with a strong passphrase for the vault (needed when the vault exists).
