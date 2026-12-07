@@ -3,7 +3,7 @@
 Where things stand and what's next. What we are building and why is in [PROJECT_BRIEF.md](../PROJECT_BRIEF.md);
 update this file at each `/end`.
 
-## Where it stands (7 December 2026, Phase 0 complete)
+## Where it stands (7 December 2026, Phase 1 started: tools ready, no real data imported yet)
 
 - **7 December: Phase 0 built, committed and pushed** (`70659ca` brief, `32a4bf6` Phase 0, `16b5ba3` web app).
   Michael asked for Phase 0 step by step and approved each commit. 82 tests pass, ruff clean, pre-commit leak hook
@@ -60,20 +60,31 @@ update this file at each `/end`.
   sharing the login. Settings picks the Edge profile (Michael uses Profile 9) and Deckhand address; the pick-up lists
   only exports from that site whose content matches, and moves only what is ticked. Groups pages saved with Ctrl+S
   may show "source unknown" (unconfirmed until a real save). 138 tests pass.
+- **Session summary (7 December, third session; last commit `2a97f5b`, all pushed, 138 tests pass).** Built: vault,
+  Bitwarden fill, `inspect`, Import screen, sidebar redesign, icon and desktop shortcut ("Map Coverage", made on this
+  laptop only), README "Day to day" section with .NET equivalents, Settings, Open Deckhand, Downloads pick-up.
+  **Untested on real data or the real Edge profile:** Open Deckhand, the pick-up's source check on a real Deckhand
+  download (a groups page saved with Ctrl+S may show "source unknown"), the start shortcut's pull, the vault.
+  **On hold:** Deckhand-style theme (options: teal sidebar and flat; navy with teal accents; leave as is). Michael asked
+  to wait until he comments. Only Deckhand's public login page could be seen (flat teal `#0080AB`, light headings).
 
 ## What's next
 
-1. ~~**Michael**: move the 12 files into `private\inbox\`~~ `.local\inbox\` was empty at the second `/end`
-   (7 December), so presumably done; Claude cannot check inside `private\`.
-2. **Michael** (5 min): add the latest map status export (`Maps_Export.xlsx`) and the saved groups page to
-   `private\inbox\`, so there is one of each source (brief 4a, Phase 1).
-3. **Michael** (2 min): create the Bitwarden item: username `Map Coverage vault`, website `http://127.0.0.1:8000`,
-   a generated passphrase of 12+ characters (needed for the first save).
-4. **Michael** (1 min): confirm the date the current groups started (`group_reliable_from`, default 2025-12-07).
-5. **Michael** (2 min): confirm the business account is a collaborator on the GitHub repo.
-6. ~~**Claude**: the vault~~ Built (see above). **Michael**, once there is real data: first "Save to vault" (asks
-   twice), then on the other laptop `pip install -e ".[dev]"` and double-click `Start Map Coverage.cmd`.
-7. **Michael**: run `inspect` (from the activated `.venv`) once the exports are in `private\inbox\`, and paste
-   the output. **Claude** then: parsers adjusted to the real layouts (stop and ask where they differ), import that deletes raw files once
-   confirmed, diff-based re-import, data checks, pending detection, multi-file schedule import, Import screen. Route
-   make-demo through the real importer.
+1. **Michael** (3 min): start the app from the desktop shortcut; **Settings**: choose the Edge profile used for
+   Deckhand (Profile 9) and save. Set that Edge profile's download location to a local folder (not OneDrive).
+2. **Michael** (10 min): **Open Deckhand** (sidebar), download map history, map status (`Maps_Export.xlsx`), the
+   weekly schedules and save the groups page; **Import**: move the ticked files, then **Check files**, look it over,
+   **Copy** and paste it to Claude. (Earlier exports may already sit in `private\inbox\`; Claude cannot check.)
+3. **Claude**: from that check, fit the parsers to the real layouts (stop and ask where they differ from the brief,
+   record answers in the decisions log); then the import itself: preview what changes, import, delete raw files once
+   confirmed, diff-based re-import, data checks, pending detection, multi-file schedule import, unmatched names on
+   the Import screen. Route make-demo through the real importer. Confirm whether the groups page shows "source
+   unknown" and adjust the pick-up if needed.
+4. **Michael** (2 min): create the Bitwarden item: username `Map Coverage vault`, website `http://127.0.0.1:8000`,
+   a generated passphrase of 12+ characters (needed for the first vault save).
+5. **Michael** (1 min each): confirm the date the current groups started (`group_reliable_from`, default
+   2025-12-07); confirm the business account is a collaborator on the GitHub repo; say whether the map exports come
+   from Deckhand too (if another site, its terms need checking and the pick-up needs that host).
+6. **Michael**: decide the theme (see "On hold" above) whenever ready.
+7. **Michael**, once real data is imported: **Save to vault**; on the other laptop `pip install -e ".[dev]"`, then
+   the start shortcut (and Settings there, since settings are per laptop).

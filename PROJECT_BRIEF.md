@@ -458,6 +458,9 @@ Notes:
 - Report recipient and send schedule (day of month).
 - Source for past Sunday leaders: a run of weekly schedule exports looks like the source; confirm the layout through
   `inspect` in Phase 1.
+- Whether the map history and status exports come from Deckhand too (if another site: check its terms, add its
+  host to the pick-up).
+- App theme: whether to move towards Deckhand's look (on hold until Michael comments).
 
 ## 15. Decisions log
 
