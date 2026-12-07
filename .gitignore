@@ -32,6 +32,12 @@ config.toml
 .env
 .env.*
 
+# Real data: inbox (raw exports), identity.db (names), coverage.db. Travels only inside the encrypted vault file.
+private/
+# vault/ holds only the encrypted vault file
+vault/*
+!vault/*.vault
+
 # Local working material: notes inbox and its archive, scratch
 .local/
 .temp/

@@ -1,7 +1,8 @@
 # Map Coverage Tool: Project Brief
 
 Project name: **Malavers.MapCoverage**. Project folder: `C:\Code\Personal\Malavers\Malavers.MapCoverage`.
-Suggested identity folder (outside the project, not synced): `C:\MapCoverage-Identity\`.
+Real data lives in the git-ignored `private/` folder inside the project and travels between laptops only in the
+encrypted `vault/mapcoverage.vault` (section 2a, decisions log 2026-12-07).
 Git remote: `https://github.com/malavers/Malavers.MapCoverage.git`. **The repository must stay private.** The first commit is only `.gitignore`, `PROJECT_BRIEF.md` and `CLAUDE.md`; install the pre-commit leak scan (section 2a) before any other commit.
 
 Written 7 Dec 2026. This is the single source of truth for what we are building and why.
@@ -52,11 +53,18 @@ Scenario to defend against: a database or file gets dropped somewhere to demo or
 publisher names. Name text alone is not personal data, but if it is exposed it could raise questions. The defence is
 structural, so it does not rely on remembering to scrub anything.
 
-1. **Two files, two locations.**
-   - `coverage.db`: shareable. It can **never** contain a name, not even briefly. Lives in the project's `data/` folder.
-   - `identity.db`: names, aliases and unmatched names. Lives in a folder **outside the project folder and outside any
-     cloud-synced folder** (OneDrive, Dropbox, iCloud), set by `identity_dir` in `config.toml`. The raw downloads
-     (`inbox/`) also live there, because they contain names.
+1. **Two files, one private folder.** All real data lives in `private/` inside the project (set by `private_dir` in
+   `config.toml`). It is git-ignored, blocked by the pre-commit hook and denied to Claude Code, and never in a
+   cloud-synced folder (OneDrive, Dropbox, iCloud).
+   - `private/inbox/`: drop new raw exports here. They are **consumed and deleted**: once an import is confirmed, the
+     files are removed; nothing raw is retained.
+   - `private/identity/identity.db`: names, aliases and unmatched names; the only file mapping names to keys.
+   - `private/coverage.db`: it can **never** contain a name, not even briefly.
+   - **Moving between laptops:** both databases travel together, only inside `vault/mapcoverage.vault`, encrypted with a
+     passphrase kept in Michael's Bitwarden. The app asks for it when it needs it: on start-up when the vault is newer
+     than the local data, and when saving changes for the other laptop ("Save to vault"). The passphrase is never
+     written to disk. One laptop at a time: the databases cannot merge, so the last saved vault wins. Hosting later
+     gets the vault plus the passphrase as a secret.
    - Why not scrub a copy instead: deleting names from a SQLite file does not reliably remove them (old pages, `-wal`
      and journal files can keep the text). A file that never held a name cannot leak one.
 2. **One boundary in code.** Parsers read the raw files and return rows that contain names. Only `core/identity/`
@@ -81,9 +89,12 @@ structural, so it does not rely on remembering to scrub anything.
    `identity.db`: not in `coverage.db` (bytes and tables), reports, logs or the insight pack.
 9. **Masked screens.** Names are masked by default (shown as `P0012`); a toggle reveals them on the Groups and Import
    screens. This protects against screenshots and screen sharing. `APP_MODE=demo` refuses to open `identity.db`.
-10. **Git and AI hygiene.** `.gitignore` excludes `data/`, `*.db`, `*.xlsx`, `*.html` inbox files and `identity*`;
-    the pre-commit hook scans staged files. Because the identity folder is outside the project, Claude Code opened on the
-    project folder cannot see it; also add a deny rule in Claude Code's settings for the identity path as a second layer.
+10. **Git and AI hygiene.** `.gitignore` excludes `private/`, `data/`, `*.db`, `*.xlsx`, `*.html` inbox files and
+    everything in `vault/` except the `.vault` file. The pre-commit hook blocks `private/` and data file types, scans
+    staged files, and lets the vault file through only once it checks it is encrypted. Claude Code is denied
+    `private/` by its settings, and the `/start` and `/end` routines never open, list or search it. (Trade-off accepted
+    by Michael: with `private/` inside the project, keeping Claude Code out relies on these rules rather than distance;
+    raw exports are deleted soon after import, so `identity.db` is the only plain file with names.)
 
 ## 2b. Git and the repository
 
@@ -120,7 +131,7 @@ from an iPhone home-screen app without a rewrite.
 |---|---|---|
 | Language | Python 3.12+ in a virtual environment (`uv` or `venv`) | Best fit for data work and reports |
 | Web app | **FastAPI + Jinja2 templates + htmx** | Server-rendered pages, no JS build step, works on a phone-sized screen from day one |
-| Database | **SQLite**: shareable `coverage.db` (no names, ever) and a separate `identity.db` (names) outside the project, plain SQL files and SQL views | Zero setup; same tables can move to Postgres/Supabase later |
+| Database | **SQLite**: shareable `coverage.db` (no names, ever) and a separate `identity.db` (names), both in git-ignored `private/`, plain SQL files and SQL views | Zero setup; same tables can move to Postgres/Supabase later |
 | Reading files | `pandas` + `openpyxl` (xlsx), `beautifulsoup4` + `lxml` (HTML) | |
 | Charts / PDF | `matplotlib` + **ReportLab** | Pure Python PDF, no extra Windows installs (WeasyPrint is a possible later swap) |
 | Tests / lint | `pytest`, `ruff` | |
@@ -148,18 +159,20 @@ Malavers.MapCoverage/
     insights.py           # anomaly rules + insight pack
     report/               # pdf.py, later email.py
   db/migrations/          # numbered .sql files
-  data/                   # GIT-IGNORED: coverage.db (no names, shareable), backups
   core/identity/          # the ONLY code allowed to open identity.db
-  # outside the project folder, set by identity_dir in config.toml (not in a synced folder):
-  #   identity/identity.db   names, aliases, unmatched names
-  #   identity/inbox/        raw downloads (contain names)
+  vault/mapcoverage.vault # COMMITTED, ENCRYPTED: identity.db + coverage.db for moving between laptops
+  private/                # GIT-IGNORED, never leaves the laptop, denied to Claude Code:
+    inbox/                #   drop raw exports here; deleted once imported
+    identity/identity.db  #   names, aliases, unmatched names
+    coverage.db           #   working data, no names
+  data/demo/              # GIT-IGNORED: synthetic demo coverage.db from make-demo
   tests/                  # uses SYNTHETIC sample data only
 ```
 
 ## 4. Data sources
 
 All are exported by the user from existing tools. None is edited in place.
-Real files contain names and must stay in the `identity/inbox/` folder outside the project, and never be committed.
+Real files contain names: they go in `private/inbox/`, are deleted once imported, and are never committed.
 
 | Source | Format | What it is | Notes |
 |---|---|---|---|
@@ -204,8 +217,8 @@ it does not go looking for them and does not open the raw files itself** (they c
 
 1. **Ask clearly.** Say which file, why it is needed now, how fresh it needs to be, and where to save it. For example:
    "I need a fresh map history export to test the import. Please download it and save it in
-   `identity/inbox/`, then run `python -m core.inspect history` and paste the output here."
-2. **The user saves the file in `identity/inbox/`** (outside the project folder; see section 2a). The file name can stay
+   `private\inbox\`, then run `inspect` and paste the output here."
+2. **The user saves the file in `private/inbox/`** (see section 2a). The file name can stay
    as downloaded; the importer reads the date from the content or file name and records `data_as_of`.
 3. **The user runs the tool's `inspect` command and pastes its output.** `inspect` prints a name-free summary only:
    sheet or section names, column headings and types, row counts, date range, count of unmatched names, data-check
@@ -277,7 +290,7 @@ Important caveats:
 `personal_assumed` when they did not (rare; a leader sometimes allows a personal assignment), otherwise `unknown`.
 Personal assignments are left out of group variation and group comparisons.
 
-### `identity.db` (outside the project; names live here only)
+### `identity.db` (in `private/identity/`; names live here only)
 
 | Table | Columns |
 |---|---|
@@ -422,7 +435,7 @@ Notes:
 
 - Read this file first. Build one phase at a time and keep the app runnable after each step.
 - Never put real names, emails or real data in code, tests, logs, commit messages or examples. Use synthetic data.
-  The AI assistant itself is a remote service: do not open or print anything in the identity folder (`identity.db`, `inbox/`; they contain names) and do not
+  The AI assistant itself is a remote service: do not open, list or print anything in `private/` (`identity.db`, `inbox/`; they contain names) and do not
   paste them into chat. Ask the user for the file (section 4a) and for the name-free `inspect` output, headings or counts,
   and develop against the synthetic sample data.
 - Do not weaken the leak protections in section 2a. Do not add a name column to `coverage.db` or import `core/identity/` outside the allowed routes.
@@ -465,4 +478,5 @@ Notes:
 | 2026-12-07 | Leak scanner split in two: `core/leakscan.py` (pure engine, given names, never opens `identity.db`) and `core/check_leaks.py` (CLI; opens `identity.db` read-only, never creates it). Allow-list additions: `core/check_leaks.py` and `tests/test_check_leaks.py`. Findings show a `publisher_id` or `unmatched-N`, never the name. Names match on whole words after normalising, with hyphens read both as a space and dropped; one-word aliases under 6 letters are counted as skipped. With no `identity.db` the hook still blocks forbidden file types and says names were not checked. `make-demo` deletes its output if the scan finds a name |
 | 2026-12-07 | Canary test (Phase 0) runs a first-form import: parsers in `core/ingest/` (history, status, schedule, groups; they return rows with names and never open a database) and `core/ingest/pipeline.py`, which swaps names for IDs and writes an empty `coverage.db`. Allow-list addition: `core/ingest/pipeline.py`. History rows with an unmatched name are kept with `publisher_id` NULL and `data_flag = unmatched_name`; the name goes to `import_unmatched` in `identity.db`. Group membership from a groups import is `confirmed` from the import date. Report and insight pack are one-page and one-file stand-ins that open `coverage.db` read-only; the report takes a leak-check function from its caller and deletes the PDF if it fails. Logs use a filter that withholds any line containing a known name, re-reading names per line |
 | 2026-12-07 | Weekly schedules can be assumed available for the past 12 months (Michael). So Sunday leaders, and weekday leader changes, can be known back about as far as the group window; older check-outs keep service day `unknown`. The schedule import must take many weekly files at once |
+| 2026-12-07 | **Private folder and vault** (Michael; replaces the outside-the-project identity folder). Real data lives in git-ignored `private/` inside the repo, so he can navigate from the repo folder down on any laptop: `private/inbox/` (raw exports, deleted once imported, nothing raw retained), `private/identity/identity.db`, `private/coverage.db`. They move between laptops only as one encrypted file, `vault/mapcoverage.vault`, committed to this repo; the passphrase lives in Bitwarden and the app prompts for it when needed (no commands to remember; a start shortcut launches the app). Reason: the real goal is never exposing names publicly while working from two laptops and possibly hosting later, so the name-to-key mapping must travel, encrypted. A nested second repo was considered and rejected (two repos to keep in step, no gain over one encrypted file). Trade-off accepted: Claude Code is kept out of `private/` by deny rules, `.gitignore` and the `/start` and `/end` rules rather than by distance. `/start` and `/end` apply these rules |
 | 2026-12-07 | Identity boundary allow-list lives in one place: `pyproject.toml` per-file-ignores for ruff `TID251`. `tests/test_boundary.py` reads the same list and also forbids naming the identity file outside `core/identity/`. Relative imports are banned so the rule can't be dodged. Expected future entries: the import pipeline, the leak scanner, the Groups and Import routes and their tests; each addition is logged here |

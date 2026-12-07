@@ -5,9 +5,13 @@ Read [PROJECT_BRIEF.md](PROJECT_BRIEF.md) first: it is the single source of trut
 
 Hard rules (the brief explains them; they override convenience):
 
-- **No names, ever, outside `identity.db`.** Never open, list or print anything in the identity folder
-  (`identity_dir` in `config.toml`, suggested `C:\MapCoverage-Identity\`) or any raw export (`.xlsx`, saved `.html`).
-  Ask Michael for the file and for the name-free `inspect` output (brief 4a). Develop against synthetic data.
+- **No names, ever, outside `private/`.** All real data lives in the git-ignored `private/` folder in this repo:
+  `private/inbox/` (raw exports, deleted once imported), `private/identity/identity.db` (names and keys),
+  `private/coverage.db`. **Never open, list, search or print anything in `private/`**, and never open a raw export
+  (`.xlsx`, saved `.html`) wherever it is. Ask Michael for the name-free `inspect` output (brief 4a). Develop against
+  synthetic data.
+- Real data travels between laptops **only** in the encrypted `vault/mapcoverage.vault`. Never commit anything else
+  from `private/` or `vault/`. The passphrase lives in Michael's Bitwarden; never ask for it in chat, never store it.
 - Only `core/identity/` opens `identity.db`. Never add a name column to `coverage.db`. Never weaken section 2a.
 - Numbers come from SQL, not from AI. Inferred values carry `confirmed`, `assumed` or `unknown`.
 - **Git:** add files by explicit path only (never `git add .` or `-A`), never `--no-verify`, never force-push. Identity

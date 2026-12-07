@@ -24,20 +24,33 @@ update this file at each `/end`.
 - **Untested against real files:** every parser layout detail the brief doesn't give (title rows, groups page markup,
   schedule sheet name, map-name wording, how `Assigned` and `In`/`Out` look). Phase 1 starts by checking them.
 - **Raw exports found in `.local/inbox/`** at `/end` (11 weekly schedules, November 2026 to February 2027, and a
-  map history). Not opened. They contain names and must move to the identity inbox. The run of weekly schedules
-  looks like the source for past Sunday leaders (brief section 14). Weekly schedules can be assumed available for
-  the past 12 months (decisions log).
+  map history). Not opened. The run of weekly schedules looks like the source for past Sunday leaders; weekly
+  schedules can be assumed available for the past 12 months (decisions log).
+- **7 December, after `/end`: private folder and vault decided** (decisions log). Michael wants to navigate from the
+  repo folder down on either laptop, drop exports in one place and have them consumed then deleted, and keep the
+  passphrase in Bitwarden with the app prompting for it. Done now: config uses one `private_dir` (default `private/`:
+  `inbox/`, `identity/identity.db`, `coverage.db`); demo db moved to `data/demo/`; identity check allows only the
+  project's `private/`; `.gitignore` ignores `private/` and all of `vault/` except `*.vault`; the hook blocks
+  `private/` and (until the vault exists) `vault/`; Claude Code deny rules cover `private/` (note: they also block any
+  shell command whose text mentions `private/`, so edit docs with the editor); `CLAUDE.md`, `/start`, `/end`, brief
+  and README updated. 86 tests pass. **Not built yet:** vault save/open, start shortcut, import-then-delete.
 
 ## What's next
 
-1. **Michael** (2 min): move the 12 files from `.local\inbox\` to `C:\MapCoverage-Identity\inbox\` (create it,
-   outside OneDrive, if it doesn't exist), then delete them from `.local\inbox\`. Raw exports never go in the project.
-2. **Michael** (5 min): add the latest map status export (`Maps_Export.xlsx`) and the saved groups page to the
-   identity inbox, so there is one of each source (brief 4a, Phase 1).
-3. **Michael** (1 min): confirm the date the current groups started (`group_reliable_from`, default 2025-12-07).
-4. **Michael** (2 min): confirm the business account is a collaborator on the GitHub repo.
-5. **Claude**: Phase 1 step 1, the name-free `inspect` command (`python -m core.inspect <file>`): sheet names,
-   headings, types, row counts, date range, masked samples. Michael runs it on each file and pastes the output.
-6. **Claude**: adjust the parsers to the real layouts (stop and ask where they differ from the brief), then
-   diff-based re-import, data checks, pending detection, a schedule import that takes many weekly files, and the
-   Import screen. Route make-demo through the real importer.
+1. **Michael** (2 min): create `private\inbox\` in the repo and move the 12 files there (your own PowerShell, not the
+   chat; Claude is blocked from `private\`):
+   `New-Item -ItemType Directory -Force C:\Code\Personal\Malavers\Malavers.MapCoverage\private\inbox` then
+   `Move-Item C:\Code\Personal\Malavers\Malavers.MapCoverage\.local\inbox\*.xlsx C:\Code\Personal\Malavers\Malavers.MapCoverage\private\inbox\`
+2. **Michael** (5 min): add the latest map status export (`Maps_Export.xlsx`) and the saved groups page to
+   `private\inbox\`, so there is one of each source (brief 4a, Phase 1).
+3. **Michael** (2 min): create a Bitwarden entry with a strong passphrase for the vault (needed when the vault exists).
+4. **Michael** (1 min): confirm the date the current groups started (`group_reliable_from`, default 2025-12-07).
+5. **Michael** (2 min): confirm the business account is a collaborator on the GitHub repo.
+6. **Claude**: the vault, before any real import: `vault save` / `vault open` (encrypted bundle of `identity.db` +
+   `coverage.db`, passphrase prompted in the app, never stored; refuses to overwrite newer local data), the hook
+   letting `vault/mapcoverage.vault` through only after checking it is encrypted, a "Start Map Coverage" shortcut
+   (double-click and VS Code task), and app prompts (open vault when newer; "Save to vault" when there are changes).
+7. **Claude**: Phase 1: the name-free `inspect` command (run from the app or the shortcut on `private\inbox\`),
+   parsers adjusted to the real layouts (stop and ask where they differ), import that deletes raw files once
+   confirmed, diff-based re-import, data checks, pending detection, multi-file schedule import, Import screen. Route
+   make-demo through the real importer.

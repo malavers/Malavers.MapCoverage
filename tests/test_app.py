@@ -18,7 +18,7 @@ from core.freshness import read_freshness
 def cfg(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("APP_MODE", raising=False)
     base = load_config(PROJECT_ROOT / "config.example.toml")
-    return replace(base, data_dir=tmp_path / "data")
+    return replace(base, private_dir=tmp_path / "private", demo_dir=tmp_path / "demo")
 
 
 def test_home_with_no_data(cfg):

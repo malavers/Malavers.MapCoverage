@@ -12,14 +12,23 @@ with a short report. Follow CLAUDE.md throughout.
 ## 1. Where things stand
 - `git fetch`, `git status -sb`, `git log --oneline origin/main..HEAD`, `git diff --stat`.
 - `git config --show-origin user.email` must come from `~/.gitconfig-personal`. If not, stop; don't commit.
-- Anything new in `.local/inbox/`? Process it as `/start` step 4 does, or list it for next time.
+- Anything new in `.local/inbox/`? Process it as `/start` step 4 does, or list it for next time. A data export there
+  must move to `private\inbox\`; never open it.
+- Never open, list or search `private/`.
 
 ## 2. Tests and leak checks (once Phase 0 exists)
 - `pytest -q` and `ruff check .`, output filtered to the summary. The canary test must pass before any commit.
 - The pre-commit hook scans what is staged. Never bypass it. If it blocks a file, stop and tell Michael.
 - Before Phase 0 is done, only `.gitignore`, `PROJECT_BRIEF.md` and `CLAUDE.md` may be committed.
 
-## 3. Records
+## 3. Vault (once it exists)
+- If real data changed this session (an import, notes, pending, name matching), remind Michael to click **Save to
+  vault** in the app (it asks for the Bitwarden passphrase). Never ask for the passphrase in chat.
+- If `git status` shows `vault/mapcoverage.vault` modified, commit it by explicit path; the pre-commit hook checks it is
+  encrypted. Never commit anything else from `private/` or `vault/`.
+- Before he switches laptops, the vault must be saved **and pushed**: the laptops cannot merge, the last save wins.
+
+## 4. Records
 - **docs/HANDOVER.md:** a dated bullet under "Where it stands" (what he asked for, what he chose, what is untested),
   and "What's next" up to date, each step marked **Claude** or **Michael** (with a rough time for his).
 - **PROJECT_BRIEF.md:** every decision he made goes in the decisions log with its reason; answered open items move
@@ -27,15 +36,15 @@ with a short report. Follow CLAUDE.md throughout.
 - **README.md:** only if setup or running changed.
 - No names, data values or real figures in any of these.
 
-## 4. Memory
+## 5. Memory
 Save anything durable about how Michael works that the repo doesn't record (update, don't duplicate).
 
-## 5. Commit and push
+## 6. Commit and push
 - Add files **by explicit path**. Short plain message, no data values, no names, ending with the Co-Authored-By line
   from the session's attribution instructions. Commit at the end of each phase at least.
 - Plain `git push` (never `gh`). If it fails, stop and tell him; don't change the remote or credentials.
 - Confirm `main` matches `origin/main`.
 
-## 6. Report
-What was committed and pushed, what is waiting on him, open questions. End with "Ready for /clear." only if
-everything is pushed; otherwise say what is left.
+## 7. Report
+What was committed and pushed, whether the vault is saved and pushed, what is waiting on him, open questions. End with
+"Ready for /clear." only if everything, the vault included, is pushed; otherwise say what is left.

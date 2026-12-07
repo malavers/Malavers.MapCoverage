@@ -1,6 +1,17 @@
 {
   "permissions": {
     "deny": [
+      "Read(./private/**)",
+      "Edit(./private/**)",
+      "Write(./private/**)",
+      "Read(//c/Code/Personal/Malavers/Malavers.MapCoverage/private/**)",
+      "Read(//C:/Code/Personal/Malavers/Malavers.MapCoverage/private/**)",
+      "Edit(//c/Code/Personal/Malavers/Malavers.MapCoverage/private/**)",
+      "Edit(//C:/Code/Personal/Malavers/Malavers.MapCoverage/private/**)",
+      "Bash(*private/*)",
+      "Bash(*private\\*)",
+      "PowerShell(*private/*)",
+      "PowerShell(*private\\*)",
       "Read(//c/MapCoverage-Identity/**)",
       "Read(//C:/MapCoverage-Identity/**)",
       "Edit(//c/MapCoverage-Identity/**)",

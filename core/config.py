@@ -1,4 +1,9 @@
-"""Load config.toml (falls back to config.example.toml) and check the identity folder rules (brief 2a)."""
+"""Load config.toml (falls back to config.example.toml) and check the private folder rules (brief 2a).
+
+All real data lives in one private folder, by default `private/` inside the repo (git-ignored, blocked by the
+pre-commit hook, denied to Claude Code): `inbox/` for raw exports (deleted after import), `identity/identity.db`
+(names), `coverage.db` (no names). It travels between laptops only inside the encrypted vault file.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +15,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SYNCED_FOLDER_MARKERS = ("onedrive", "dropbox", "icloud", "google drive", "googledrive")
+PRIVATE_DIR_NAME = "private"  # the one folder inside the project allowed to hold real data
 
 
 class ConfigError(ValueError):
@@ -18,8 +24,8 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class Config:
-    identity_dir: Path
-    data_dir: Path
+    private_dir: Path
+    demo_dir: Path
     app_mode: str
     group_reliable_from: date
     freshness_limit_days: int
@@ -28,12 +34,25 @@ class Config:
     source: Path
 
     @property
+    def identity_dir(self) -> Path:
+        return self.private_dir / "identity"
+
+    @property
+    def inbox_dir(self) -> Path:
+        """Drop new raw exports here. They are deleted once imported."""
+        return self.private_dir / "inbox"
+
+    @property
+    def data_dir(self) -> Path:
+        return self.private_dir
+
+    @property
     def coverage_db(self) -> Path:
-        return self.data_dir / "coverage.db"
+        return self.private_dir / "coverage.db"
 
     @property
     def demo_db(self) -> Path:
-        return self.data_dir / "demo" / "coverage.db"
+        return self.demo_dir / "coverage.db"
 
     @property
     def active_db(self) -> Path:
@@ -46,11 +65,14 @@ class Config:
 
 
 def check_identity_dir(identity_dir: Path, project_root: Path = PROJECT_ROOT) -> None:
-    """Refuse an identity folder inside the project or inside a cloud-synced folder."""
+    """Refuse an identity folder in a cloud-synced folder, or inside the project anywhere but its private folder."""
     resolved = identity_dir.resolve()
     root = project_root.resolve()
-    if resolved == root or root in resolved.parents:
-        raise ConfigError("identity_dir must be outside the project folder (brief 2a).")
+    private = root / PRIVATE_DIR_NAME
+    inside_project = resolved == root or root in resolved.parents
+    inside_private = resolved == private or private in resolved.parents
+    if inside_project and not inside_private:
+        raise ConfigError(f"identity data may sit inside the project only under {PRIVATE_DIR_NAME}/ (brief 2a).")
     lowered = str(resolved).lower()
     if any(marker in lowered for marker in SYNCED_FOLDER_MARKERS):
         raise ConfigError("identity_dir must not be in a cloud-synced folder (brief 2a).")
@@ -65,8 +87,8 @@ def load_config(path: Path | None = None, project_root: Path = PROJECT_ROOT) -> 
         raw = tomllib.load(fh)
 
     try:
-        identity_dir = Path(raw["identity_dir"])
-        data_dir = Path(raw.get("data_dir", "data"))
+        private_dir = Path(raw.get("private_dir", PRIVATE_DIR_NAME))
+        demo_dir = Path(raw.get("demo_dir", "data/demo"))
         app_mode = os.environ.get("APP_MODE") or raw.get("app_mode", "normal")  # APP_MODE=demo wins
         group_reliable_from = raw["group_reliable_from"]
     except KeyError as exc:
@@ -76,13 +98,15 @@ def load_config(path: Path | None = None, project_root: Path = PROJECT_ROOT) -> 
         raise ConfigError("app_mode must be 'normal' or 'demo'.")
     if not isinstance(group_reliable_from, date):
         raise ConfigError("group_reliable_from must be a date, e.g. 2025-12-07 (no quotes).")
-    if not data_dir.is_absolute():
-        data_dir = project_root / data_dir
-    check_identity_dir(identity_dir, project_root)
+    if not private_dir.is_absolute():
+        private_dir = project_root / private_dir
+    if not demo_dir.is_absolute():
+        demo_dir = project_root / demo_dir
+    check_identity_dir(private_dir / "identity", project_root)
 
     return Config(
-        identity_dir=identity_dir,
-        data_dir=data_dir,
+        private_dir=private_dir,
+        demo_dir=demo_dir,
         app_mode=app_mode,
         group_reliable_from=group_reliable_from,
         freshness_limit_days=int(raw.get("freshness_limit_days", 14)),

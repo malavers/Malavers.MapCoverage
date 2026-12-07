@@ -1,13 +1,18 @@
 # Copy to config.toml (git-ignored) and adjust. Non-secret settings only; secrets go in .env.
 
-# Folder for identity.db and the raw-download inbox. Names live here only (brief 2a).
-# Must be OUTSIDE this project folder and outside any cloud-synced folder (OneDrive, Dropbox, iCloud).
-identity_dir = 'C:\MapCoverage-Identity'
+# The one folder for real data (brief 2a). Default: private/ inside the repo, which is git-ignored, blocked by the
+# pre-commit hook and denied to Claude Code. It holds:
+#   inbox/                  drop new raw exports here; they are deleted once imported
+#   identity/identity.db    names and the keys they map to (names live here and nowhere else)
+#   coverage.db             the working data, no names
+# It moves between laptops only inside the encrypted vault file (vault/mapcoverage.vault).
+# Never put it in a cloud-synced folder (OneDrive, Dropbox, iCloud).
+private_dir = "private"
 
-# Folder for coverage.db (no names, ever) and backups. Relative paths are from the project folder.
-data_dir = "data"
+# Demo database built by make-demo (synthetic, shareable).
+demo_dir = "data/demo"
 
-# "normal" or "demo". Demo mode refuses to open identity.db.
+# "normal" or "demo". Demo mode refuses to open identity.db. The APP_MODE environment variable overrides this.
 app_mode = "normal"
 
 # Group data is only reliable from this date (brief section 5). Rows before it get group_no NULL, basis "unknown".

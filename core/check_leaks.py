@@ -66,6 +66,10 @@ def blocked_reason(rel: str) -> str | None:
     """Why a path must never be committed, or None (brief 2a item 10)."""
     path = PurePosixPath(rel)
     name, suffix = path.name.lower(), path.suffix.lower()
+    if rel.startswith("private/"):
+        return "private/ holds real data and never leaves this laptop"
+    if rel.startswith("vault/"):
+        return "the vault format is not built yet; nothing may be committed there"  # until vault save exists
     if rel.startswith(ALLOWED_PREFIXES):
         return None
     if name in BLOCKED_NAMES or name.startswith(".env."):

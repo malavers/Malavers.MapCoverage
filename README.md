@@ -4,11 +4,19 @@ A small local tool that supports the existing territory assignment app. It answe
 what to assign, and builds a monthly report. It never writes back to the assignment app. What it does and why is in
 [PROJECT_BRIEF.md](PROJECT_BRIEF.md).
 
-## Names stay out of this folder
+## Where real data lives
 
-Publisher names live only in `identity.db` and the raw-download inbox, in a folder **outside this project and outside
-any cloud-synced folder** (set by `identity_dir` in `config.toml`, suggested `C:\MapCoverage-Identity\`).
-`data\coverage.db` never holds a name. See brief section 2a.
+```
+private\            never leaves this laptop (git-ignored, blocked by the commit hook)
+  inbox\            drop new exports here; they are deleted once imported
+  identity\         identity.db: names and the keys they map to
+  coverage.db       working data, no names
+vault\mapcoverage.vault   both databases, encrypted, for moving between laptops (committed)
+```
+
+Names live only in `identity.db`. Moving to the other laptop: save to the vault in the app, commit and push; on the
+other laptop pull and start the app, which asks for the vault passphrase (kept in Bitwarden). One laptop at a time.
+See brief section 2a. (The vault, the start shortcut and import-then-delete are being built.)
 
 ## Set up (Windows, once)
 
@@ -20,8 +28,7 @@ py -3.13 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
-copy config.example.toml config.toml   # then edit identity_dir if needed
-check-leaks --install-hook             # git pre-commit leak scan (brief 2a); needed before any commit
+check-leaks --install-hook             # git pre-commit leak scan (brief 2a); once per laptop, before any commit
 ```
 
 ## Leak scan
@@ -29,13 +36,8 @@ check-leaks --install-hook             # git pre-commit leak scan (brief 2a); ne
 `check-leaks PATH` scans files or folders for every known name and alias in `identity.db` (opened read-only):
 SQLite rows and raw bytes, PDF text, XLSX/CSV, HTML, logs. It prints the file, the place and the person's ID, never
 the name. The pre-commit hook runs `check-leaks --staged`, which also blocks `.db`, `.xlsx`, `.csv`, `.html`,
-`.pdf`, `config.toml` and `.env` files outright (synthetic files under `tests/fixtures/` excepted).
-
-Create the identity folder with an `inbox\` folder inside it (outside OneDrive):
-
-```powershell
-New-Item -ItemType Directory -Force C:\MapCoverage-Identity\inbox
-```
+`.pdf`, `config.toml` and `.env` files and anything in `private\` outright (synthetic files under `tests/fixtures/`
+excepted).
 
 ## Check
 
@@ -58,7 +60,7 @@ make-demo --force
 ## Run
 
 ```powershell
-uvicorn app.main:app --reload            # real data (data\coverage.db)
+uvicorn app.main:app --reload            # real data (private\coverage.db)
 $env:APP_MODE = "demo"; uvicorn app.main:app --reload   # demo data; never opens identity.db
 ```
 
