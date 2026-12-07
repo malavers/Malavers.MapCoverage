@@ -141,7 +141,7 @@ def test_profiles_and_their_download_folder(edge_data: Path, tmp_path: Path):
 def test_open_in_profile_runs_edge_with_the_profile():
     calls = []
     edge.open_in_profile("https://deckhand.org.au/", "Profile 9", edge=Path("msedge.exe"), launch=calls.append)
-    assert calls == [["msedge.exe", "--profile-directory=Profile 9", "https://deckhand.org.au/"]]
+    assert calls == [["msedge.exe", "--profile-directory=Profile 9", "--new-window", "https://deckhand.org.au/"]]
     with pytest.raises(edge.EdgeError):
         edge.open_in_profile("file:///C:/x", "Profile 9", edge=Path("msedge.exe"), launch=calls.append)
 
@@ -164,3 +164,26 @@ def test_only_https_site_addresses_are_accepted(bad: str):
 
 def test_scan_handles_missing_folder(tmp_path: Path):
     assert scan(tmp_path / "nope", HOST, now=datetime.now()) == []
+
+
+# ---- side by side -------------------------------------------------------------------------------------------------
+
+
+def test_halves_and_invisible_frame():
+    from core.window_layout import Rect, halves, is_edge_title, with_frame
+
+    work = Rect(0, 0, 1920, 1040)  # taskbar excluded
+    app, deck = halves(work, "left")
+    assert (app, deck) == (Rect(0, 0, 960, 1040), Rect(960, 0, 1920, 1040))
+    assert halves(work, "right") == (deck, app)
+    # Windows 11 windows have a 7 px invisible border left, right and bottom
+    window, visible = Rect(100, 100, 914, 700), Rect(107, 100, 907, 693)
+    assert with_frame(app, window, visible) == Rect(-7, 0, 967, 1047)
+    assert is_edge_title("Log in | Deckhand - Personal - Microsoft​ Edge")
+    assert not is_edge_title("app.py - Malavers.MapCoverage - Visual Studio Code")
+
+
+def test_settings_keep_side_by_side_choices(tmp_path):
+    save_settings(tmp_path, AppSettings("Profile 9", side_by_side=False, app_side="right"))
+    loaded = load_settings(tmp_path)
+    assert loaded.side_by_side is False and loaded.app_side == "right"

@@ -24,6 +24,8 @@ class AppSettings:
     edge_profile: str | None = None  # Edge profile folder, e.g. "Profile 9"
     deckhand_url: str = DEFAULT_DECKHAND_URL
     downloads_dir: str | None = None  # override; None means "the Edge profile's download folder"
+    side_by_side: bool = True  # arrange the app and Deckhand windows when opening Deckhand
+    app_side: str = "left"  # which half the app takes
 
     @property
     def deckhand_host(self) -> str:
@@ -49,7 +51,11 @@ def load_settings(private_dir: Path) -> AppSettings:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
         return AppSettings()
-    known = {k: raw[k] for k in ("edge_profile", "deckhand_url", "downloads_dir") if k in raw}
+    known = {
+        k: raw[k] for k in ("edge_profile", "deckhand_url", "downloads_dir", "side_by_side", "app_side") if k in raw
+    }
+    if known.get("app_side") not in (None, "left", "right"):
+        known.pop("app_side")
     return replace(AppSettings(), **known)
 
 

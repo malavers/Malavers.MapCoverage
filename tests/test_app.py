@@ -195,6 +195,8 @@ def test_settings_choose_profile_then_open_deckhand(cfg, edge_setup, monkeypatch
     base, downloads = edge_setup
     opened = []
     monkeypatch.setattr("app.main.open_deckhand", lambda url, profile: opened.append((url, profile)))
+    arranged = []
+    monkeypatch.setattr("app.main.arrange_windows", arranged.append)
     client = TestClient(create_app(cfg, edge_user_data=base))
 
     page = client.get("/settings").text
@@ -217,6 +219,7 @@ def test_settings_choose_profile_then_open_deckhand(cfg, edge_setup, monkeypatch
 
     reply = client.post("/deckhand/open", data={"back": "/vault"}, follow_redirects=False)
     assert reply.headers["location"] == "/vault" and opened == [("https://deckhand.org.au/", "Profile 9")]
+    assert arranged == []  # the tick box was not sent with the form above, so side by side is off
     reply = client.post("/deckhand/open", data={"back": "https://evil.example/"}, follow_redirects=False)
     assert reply.headers["location"] == "/import"  # only paths inside the app
 
@@ -242,3 +245,23 @@ def test_import_picks_up_from_the_profile_downloads(cfg, edge_setup):
     assert "Moved 2 files to the inbox." in page and "Waiting (2 files)" in page
     assert (cfg.inbox_dir / "Map-History.xlsx").exists() and not files["history"].exists()
     assert client.post("/import/pickup", data={}).status_code == 200
+
+
+def test_side_by_side_setting_arranges_windows(cfg, edge_setup, monkeypatch):
+    base, _ = edge_setup
+    arranged = []
+    monkeypatch.setattr("app.main.open_deckhand", lambda url, profile: None)
+    monkeypatch.setattr("app.main.arrange_windows", arranged.append)
+    client = TestClient(create_app(cfg, edge_user_data=base))
+    page = client.post(
+        "/settings",
+        data={
+            "edge_profile": "Profile 9",
+            "deckhand_url": "https://deckhand.org.au/",
+            "side_by_side": "true",
+            "app_side": "right",
+        },
+    ).text
+    assert 'value="right" checked' in page
+    client.post("/deckhand/open", data={"back": "/import"})
+    assert arranged == ["right"]

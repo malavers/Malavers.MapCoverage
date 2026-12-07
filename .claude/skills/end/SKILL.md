@@ -40,6 +40,10 @@ with a short report. Follow CLAUDE.md throughout.
 Save anything durable about how Michael works that the repo doesn't record (update, don't duplicate).
 
 ## 6. Commit and push
+- **Running `/end` is Michael's approval to commit and push** (decided 7 December 2026): the session's finished work
+  and the records, without asking again. Everything else in CLAUDE.md still applies (explicit paths, the hook, the
+  personal identity, no `private/`). Stop and ask only if something unexpected shows up (an unknown file, a blocked
+  hook, a failing test).
 - Add files **by explicit path**. Short plain message, no data values, no names, ending with the Co-Authored-By line
   from the session's attribution instructions. Commit at the end of each phase at least.
 - Plain `git push` (never `gh`). If it fails, stop and tell him; don't change the remote or credentials.

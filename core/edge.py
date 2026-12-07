@@ -56,7 +56,7 @@ def find_edge() -> Path:
 
 
 def open_in_profile(url: str, folder: str, *, edge: Path | None = None, launch=subprocess.Popen) -> None:
-    """Open url in Edge using the given profile folder. Only https addresses are opened."""
+    """Open url in a new Edge window using the given profile folder. Only https addresses are opened."""
     if not url.startswith("https://"):
         raise EdgeError("only https:// addresses are opened.")
-    launch([str(edge or find_edge()), f"--profile-directory={folder}", url])  # noqa: S603 - fixed program, checked url
+    launch([str(edge or find_edge()), f"--profile-directory={folder}", "--new-window", url])  # noqa: S603 - fixed program, checked url

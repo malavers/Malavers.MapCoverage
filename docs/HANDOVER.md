@@ -68,9 +68,14 @@ update this file at each `/end`.
   **On hold:** Deckhand-style theme (options: teal sidebar and flat; navy with teal accents; leave as is). Michael asked
   to wait until he comments. Only Deckhand's public login page could be seen (flat teal `#0080AB`, light headings).
 
+- **Open Deckhand confirmed working by Michael.** Added **side by side** (decisions log): Deckhand opens in its own
+  window and both windows are sized to halves of the screen; Settings has the tick box and app side. Geometry is
+  tested; the real window moving is **untested** (no Edge window was open when Claude checked). 141 tests pass.
+
 ## What's next
 
-1. **Michael** (3 min): start the app from the desktop shortcut; **Settings**: choose the Edge profile used for
+1. **Michael** (1 min): restart the app, click **Open Deckhand** and say whether the windows went side by side.
+   Then (3 min): **Settings**: choose the Edge profile used for
    Deckhand (Profile 9) and save. Set that Edge profile's download location to a local folder (not OneDrive).
 2. **Michael** (10 min): **Open Deckhand** (sidebar), download map history, map status (`Maps_Export.xlsx`), the
    weekly schedules and save the groups page; **Import**: move the ticked files, then **Check files**, look it over,

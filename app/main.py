@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from core import edge, pickup
+from core import edge, pickup, window_layout
 from core.config import Config, load_config
 from core.freshness import read_freshness
 from core.ingest.detect import LABELS
@@ -52,6 +52,11 @@ def open_folder(path: Path) -> None:
 def open_deckhand(url: str, profile: str) -> None:
     """Open Deckhand in the chosen Edge profile (patched in tests)."""
     edge.open_in_profile(url, profile)
+
+
+def arrange_windows(app_side: str) -> None:
+    """Put the app and Deckhand side by side once Deckhand's window appears (patched in tests)."""
+    window_layout.arrange_in_background(app_side)
 
 
 def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) -> FastAPI:
@@ -237,6 +242,8 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         edge_profile: str = Form(""),
         deckhand_url: str = Form(""),
         downloads_dir_override: str = Form(""),
+        side_by_side: bool = Form(False),
+        app_side: str = Form("left"),
     ):
         if cfg.is_demo:
             return settings_page(request, error="Demo mode does not save settings.")
@@ -247,7 +254,8 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         if override and not Path(override).is_dir():
             return settings_page(request, error="That downloads folder does not exist.")
         try:
-            settings = AppSettings(edge_profile or None, check_url(deckhand_url), override)
+            side = app_side if app_side in ("left", "right") else "left"
+            settings = AppSettings(edge_profile or None, check_url(deckhand_url), override, side_by_side, side)
             save_settings(cfg.private_dir, settings)
         except SettingsError as exc:
             return settings_page(request, error=str(exc).capitalize())
@@ -263,6 +271,8 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             open_deckhand(settings.deckhand_url, settings.edge_profile)
         except edge.EdgeError:
             return RedirectResponse("/settings", status_code=303)
+        if settings.side_by_side:
+            arrange_windows(settings.app_side)
         return RedirectResponse(target, status_code=303)
 
     @app.get("/import", response_class=HTMLResponse)

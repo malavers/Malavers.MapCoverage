@@ -27,6 +27,15 @@
     <input id="deckhand_url" name="deckhand_url" type="url" value="{{ app_settings.deckhand_url }}" required>
     <p class="hint">Change this if Deckhand moves. Exports are only picked up from this site
       (now <strong>{{ app_settings.deckhand_host }}</strong>).</p>
+
+    <label class="check-plain"><input type="checkbox" name="side_by_side" value="true"
+      {{ "checked" if app_settings.side_by_side }}> Side by side when opening Deckhand</label>
+    <div class="radio-row">
+      <span>This app on the</span>
+      <label><input type="radio" name="app_side" value="left" {{ "checked" if app_settings.app_side == "left" }}> left</label>
+      <label><input type="radio" name="app_side" value="right" {{ "checked" if app_settings.app_side == "right" }}> right</label>
+    </div>
+    <p class="hint">Deckhand opens in its own window and both are sized to half of the screen the app is on.</p>
   </section>
 
   <section class="card">
