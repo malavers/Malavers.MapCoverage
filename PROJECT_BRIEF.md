@@ -441,9 +441,8 @@ Notes:
 - Where the Saturday leader list will come from, if the leader-alignment measure is wanted.
 - How to treat the 20 unmatched publisher names (261 rows): alias, former/other, or ignore.
 - Report recipient and send schedule (day of month).
-- Source for past Sunday leaders: the weekly schedule shows one week only. Michael has a run of weekly schedule
-  exports (November 2026 to February 2027), which looks like the source; confirm through `inspect` in Phase 1. How far
-  back can weekly schedules be downloaded?
+- Source for past Sunday leaders: a run of weekly schedule exports looks like the source; confirm the layout through
+  `inspect` in Phase 1.
 
 ## 15. Decisions log
 
@@ -465,4 +464,5 @@ Notes:
 | 2026-12-07 | Sunday has a leader, and it rotates weekly among a small rota (Michael). Sunday leaders are stored per Sunday, not carried forward; Mon to Fri still carry forward until changed |
 | 2026-12-07 | Leak scanner split in two: `core/leakscan.py` (pure engine, given names, never opens `identity.db`) and `core/check_leaks.py` (CLI; opens `identity.db` read-only, never creates it). Allow-list additions: `core/check_leaks.py` and `tests/test_check_leaks.py`. Findings show a `publisher_id` or `unmatched-N`, never the name. Names match on whole words after normalising, with hyphens read both as a space and dropped; one-word aliases under 6 letters are counted as skipped. With no `identity.db` the hook still blocks forbidden file types and says names were not checked. `make-demo` deletes its output if the scan finds a name |
 | 2026-12-07 | Canary test (Phase 0) runs a first-form import: parsers in `core/ingest/` (history, status, schedule, groups; they return rows with names and never open a database) and `core/ingest/pipeline.py`, which swaps names for IDs and writes an empty `coverage.db`. Allow-list addition: `core/ingest/pipeline.py`. History rows with an unmatched name are kept with `publisher_id` NULL and `data_flag = unmatched_name`; the name goes to `import_unmatched` in `identity.db`. Group membership from a groups import is `confirmed` from the import date. Report and insight pack are one-page and one-file stand-ins that open `coverage.db` read-only; the report takes a leak-check function from its caller and deletes the PDF if it fails. Logs use a filter that withholds any line containing a known name, re-reading names per line |
+| 2026-12-07 | Weekly schedules can be assumed available for the past 12 months (Michael). So Sunday leaders, and weekday leader changes, can be known back about as far as the group window; older check-outs keep service day `unknown`. The schedule import must take many weekly files at once |
 | 2026-12-07 | Identity boundary allow-list lives in one place: `pyproject.toml` per-file-ignores for ruff `TID251`. `tests/test_boundary.py` reads the same list and also forbids naming the identity file outside `core/identity/`. Relative imports are banned so the rule can't be dodged. Expected future entries: the import pipeline, the leak scanner, the Groups and Import routes and their tests; each addition is logged here |

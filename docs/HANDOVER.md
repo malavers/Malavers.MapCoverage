@@ -25,7 +25,8 @@ update this file at each `/end`.
   schedule sheet name, map-name wording, how `Assigned` and `In`/`Out` look). Phase 1 starts by checking them.
 - **Raw exports found in `.local/inbox/`** at `/end` (11 weekly schedules, November 2026 to February 2027, and a
   map history). Not opened. They contain names and must move to the identity inbox. The run of weekly schedules
-  looks like the source for past Sunday leaders (brief section 14).
+  looks like the source for past Sunday leaders (brief section 14). Weekly schedules can be assumed available for
+  the past 12 months (decisions log).
 
 ## What's next
 
