@@ -3,42 +3,40 @@
 Where things stand and what's next. What we are building and why is in [PROJECT_BRIEF.md](../PROJECT_BRIEF.md);
 update this file at each `/end`.
 
-## Where it stands (7 December 2026, before Phase 0)
+## Where it stands (7 December 2026, Phase 0 complete)
 
-- **7 December: project kicked off.** Brief written by Michael. Folder set up with `CLAUDE.md`, `.gitignore`, the
-  Claude Code deny rules for the identity folder (`.claude/settings.json`), `/start` and `/end` skills and this
-  handover, modelled on his ClaudePace and work-hub routines. Git initialised locally on `main` with the remote set;
-  personal identity confirmed. **Nothing committed or pushed yet.** The folder path in the brief was corrected to
-  `C:\Code\Personal\Malavers\Malavers.MapCoverage`.
+- **7 December: Phase 0 built, committed and pushed** (`70659ca` brief, `32a4bf6` Phase 0, `16b5ba3` web app).
+  Michael asked for Phase 0 step by step and approved each commit. 82 tests pass, ruff clean, pre-commit leak hook
+  installed in `.git/hooks/pre-commit`. What exists:
+  - `core/config.py` (refuses an identity folder inside the project or a synced folder; `APP_MODE` env overrides).
+  - `coverage.db` schema (`db/migrations/0001_initial.sql`) and `core/db.py`; `core/identity/` is the only code that
+    opens `identity.db`; random `P` + 6 IDs. Allow-list for importing it = pyproject TID251 per-file-ignores
+    (`core/identity/**`, `core/check_leaks.py`, `core/ingest/pipeline.py`, two tests), enforced by ruff and
+    `tests/test_boundary.py`.
+  - `check-leaks` (engine `core/leakscan.py`, CLI `core/check_leaks.py`) and the hook (blocks data file types, scans
+    the staged index). Without an `identity.db` it checks no names and says so.
+  - Synthetic world and look-alike exports (`core/demo/`), `make-demo` -> `data/demo/coverage.db`.
+  - First-form parsers (`core/ingest/`), pipeline into an empty `coverage.db`, log name filter (`core/logs.py`),
+    report and insight-pack stand-ins. **The canary test passes.**
+  - Bare app (`app/main.py`): home page with data as of per source, demo badge, phone width.
+- **Decided this session** (all in the brief's decisions log): Sunday has a leader that rotates weekly, stored per
+  Sunday, not carried forward; ID format; allow-list approach; leak-scan matching rules; Python 3.13 floor.
+- **Untested against real files:** every parser layout detail the brief doesn't give (title rows, groups page markup,
+  schedule sheet name, map-name wording, how `Assigned` and `In`/`Out` look). Phase 1 starts by checking them.
+- **Raw exports found in `.local/inbox/`** at `/end` (11 weekly schedules, November 2026 to February 2027, and a
+  map history). Not opened. They contain names and must move to the identity inbox. The run of weekly schedules
+  looks like the source for past Sunday leaders (brief section 14).
 
 ## What's next
 
-1. **Michael** (2 min): confirm the business account is a collaborator on the GitHub repo.
-2. ~~**Claude**: first commit and push~~ Done 7 December (`70659ca`, `.gitignore`, `PROJECT_BRIEF.md`, `CLAUDE.md`).
-3. **Michael** (2 min): create `C:\MapCoverage-Identity\` (not in OneDrive) with an `inbox\` folder. No files yet.
-4. **Claude**: Phase 0, in this order, keeping it runnable at each step:
-   1. ~~`pyproject.toml`, `venv`, `ruff`, `pytest`, `config.example.toml`, README~~ Done 7 December, not committed
-      (no commits until the hook and canary test exist). Also `.gitattributes` (LF) and `core/config.py`, which
-      refuses an `identity_dir` inside the project or a synced folder. 5 tests pass, ruff clean.
-   2. ~~`core/db.py`, migrations, `core/identity/`, boundary test and ruff rule~~ Done 7 December, not committed.
-      `db/migrations/0001_initial.sql` (all section 6 tables, STRICT, basis CHECKs, non-person group labels seeded);
-      `core/identity/` (normalising, random `P` + 6 IDs, aliases, unmatched names, `known_names()` for the leak
-      scanner, refuses demo mode). Allow-list = pyproject TID251 per-file-ignores. 26 tests pass.
-   3. ~~Synthetic fixtures with canary names; `make-demo`~~ Done 7 December, not committed. `core/demo/world.py`
-      (seeded fake world: 70 maps, ~1,200 check-outs 2020 to 2026, 5 groups, leaders, former members, spelling
-      variants, 3 check-in-before-check-out rows, a duplicate, typos, one pending map, 4 canary names);
-      `core/demo/exports.py` writes look-alike raw exports (layout details the brief doesn't give are guesses, check
-      against real `inspect` output in Phase 1); `make-demo` writes `data/demo/coverage.db` with `D` IDs, no names,
-      never the real db. Once the Phase 1 importer exists, make-demo should go through it. Sunday leader rotates
-      weekly in the fake world (3-person rota, one `day_leaders` row per Sunday), per Michael. 35 tests pass.
-   4. ~~`check-leaks` and the git pre-commit hook~~ Done 7 December, not committed. Engine `core/leakscan.py`,
-      CLI `core/check_leaks.py`, hook installed in `.git/hooks/pre-commit` (blocks data file types, scans the
-      staged index). `make-demo` runs it on its output. Name normalising moved to `core/text.py`. 63 tests pass.
-   5. ~~The canary end-to-end test~~ Done 7 December: `tests/test_canary.py` passes (76 tests). First-form parsers
-      in `core/ingest/`, pipeline `core/ingest/pipeline.py`, log filter `core/logs.py`, stand-ins
-      `core/report/pdf.py` and `core/insights.py`. Committed and pushed as `32a4bf6` through the leak hook.
-   6. ~~A bare FastAPI app~~ Done 7 December: `app/main.py`, home page shows "data as of" per source (oldest wins,
-      stale warning past `freshness_limit_days`), demo badge, phone-width CSS; `core/freshness.py`; `APP_MODE` env
-      overrides config. No htmx yet (added when a screen needs it). 82 tests pass. **Phase 0 complete.**
-5. **Michael**, before Phase 1: confirm `group_reliable_from` (brief section 14). Then provide one of each export as
-   asked in brief 4a.
+1. **Michael** (2 min): move the 12 files from `.local\inbox\` to `C:\MapCoverage-Identity\inbox\` (create it,
+   outside OneDrive, if it doesn't exist), then delete them from `.local\inbox\`. Raw exports never go in the project.
+2. **Michael** (5 min): add the latest map status export (`Maps_Export.xlsx`) and the saved groups page to the
+   identity inbox, so there is one of each source (brief 4a, Phase 1).
+3. **Michael** (1 min): confirm the date the current groups started (`group_reliable_from`, default 2025-12-07).
+4. **Michael** (2 min): confirm the business account is a collaborator on the GitHub repo.
+5. **Claude**: Phase 1 step 1, the name-free `inspect` command (`python -m core.inspect <file>`): sheet names,
+   headings, types, row counts, date range, masked samples. Michael runs it on each file and pastes the output.
+6. **Claude**: adjust the parsers to the real layouts (stop and ask where they differ from the brief), then
+   diff-based re-import, data checks, pending detection, a schedule import that takes many weekly files, and the
+   Import screen. Route make-demo through the real importer.

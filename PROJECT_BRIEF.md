@@ -441,8 +441,9 @@ Notes:
 - Where the Saturday leader list will come from, if the leader-alignment measure is wanted.
 - How to treat the 20 unmatched publisher names (261 rows): alias, former/other, or ignore.
 - Report recipient and send schedule (day of month).
-- Source for past Sunday leaders: the weekly schedule shows one week only. Michael has data showing Sundays; see its
-  layout through `inspect` in Phase 1 (each week's schedule, or a rota list?).
+- Source for past Sunday leaders: the weekly schedule shows one week only. Michael has a run of weekly schedule
+  exports (November 2026 to February 2027), which looks like the source; confirm through `inspect` in Phase 1. How far
+  back can weekly schedules be downloaded?
 
 ## 15. Decisions log
 
