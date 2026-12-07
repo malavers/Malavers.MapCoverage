@@ -433,6 +433,9 @@ Notes:
 | **6** | Monthly PDF |
 | **7** | Later: hosting and iPhone home-screen app, email sending, optional Postgres/Supabase, Saturday leader alignment |
 
+At the end of each phase, before the next starts, Claude re-checks the language and framework choice (section 3)
+against what the next phase needs and reports a recommendation (open items, section 14).
+
 ## 13. Working agreements for the AI
 
 - Read this file first. Build one phase at a time and keep the app runnable after each step.
@@ -461,6 +464,9 @@ Notes:
 - Whether the map history and status exports come from Deckhand too (if another site: check its terms, add its
   host to the pick-up).
 - App theme: whether to move towards Deckhand's look (on hold until Michael comments).
+- **Language check at each phase boundary** (Michael, 7 December): is Python (FastAPI, Jinja, SQLite) still the right
+  way to deliver the app as it evolves (screens, iPhone use, hosting, Windows integration such as window layout)?
+  Claude writes a short comparison and a recommendation at the end of each phase; Michael decides.
 
 ## 15. Decisions log
 

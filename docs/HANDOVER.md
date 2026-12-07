@@ -70,12 +70,11 @@ update this file at each `/end`.
 
 - **Open Deckhand confirmed working by Michael.** Added **side by side** (decisions log): Deckhand opens in its own
   window and both windows are sized to halves of the screen; Settings has the tick box and app side. Geometry is
-  tested; the real window moving is **untested** (no Edge window was open when Claude checked). 141 tests pass.
+  tested, and **Michael confirmed it works** on his real setup. 141 tests pass.
 
 ## What's next
 
-1. **Michael** (1 min): restart the app, click **Open Deckhand** and say whether the windows went side by side.
-   Then (3 min): **Settings**: choose the Edge profile used for
+1. **Michael** (3 min): **Settings**: choose the Edge profile used for
    Deckhand (Profile 9) and save. Set that Edge profile's download location to a local folder (not OneDrive).
 2. **Michael** (10 min): **Open Deckhand** (sidebar), download map history, map status (`Maps_Export.xlsx`), the
    weekly schedules and save the groups page; **Import**: move the ticked files, then **Check files**, look it over,
@@ -91,5 +90,13 @@ update this file at each `/end`.
    2025-12-07); confirm the business account is a collaborator on the GitHub repo; say whether the map exports come
    from Deckhand too (if another site, its terms need checking and the pick-up needs that host).
 6. **Michael**: decide the theme (see "On hold" above) whenever ready.
+8. **Claude** (Michael's notes, end of 7 December): **reconnect prompts.** If Open Deckhand can't reach a valid
+   Deckhand address (site moved, no answer, not https), or can't find or use the saved Edge profile (deleted,
+   renamed, other laptop), the app says so plainly and takes him to a screen to fix it: re-point the address, pick
+   the profile again, then retry. Show it on Open Deckhand and on start-up when settings are missing or stale. Ask
+   for a mock-up choice before building.
+9. **Claude**, at each phase boundary: **re-evaluate whether Python is still the right language** for the app as it
+   grows (brief section 12 and open items). A short written comparison against what the next phase needs, with a
+   recommendation; no switch without Michael's decision.
 7. **Michael**, once real data is imported: **Save to vault**; on the other laptop `pip install -e ".[dev]"`, then
    the start shortcut (and Settings there, since settings are per laptop).
