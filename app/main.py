@@ -1,4 +1,4 @@
-"""FastAPI app. Run: uvicorn app.main:app --reload, then open http://localhost:8000.
+"""FastAPI app. Run: uvicorn app.main:app --reload, then open http://127.0.0.1:8000.
 
 Routes here open coverage.db only. Only the Groups and Import routes (later) may use core.identity (brief 2a).
 The Vault routes go through core.vault, which copies both databases as sealed bytes and never reads a name.
@@ -21,6 +21,7 @@ from core.vault import CONFLICT, Vault, VaultError
 from core.vault_git import publish_vault
 
 APP_DIR = Path(__file__).resolve().parent
+VAULT_ACCOUNT = "Map Coverage vault"  # the Bitwarden item's username, so the extension can match the form
 
 
 def nice_date(day: date) -> str:
@@ -70,7 +71,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return templates.TemplateResponse(
             request,
             "vault.html",
-            {"demo": cfg.is_demo, "vault": status, "message": message, "error": error},
+            {"demo": cfg.is_demo, "vault": status, "message": message, "error": error, "vault_account": VAULT_ACCOUNT},
             status_code=400 if error else 200,
         )
 

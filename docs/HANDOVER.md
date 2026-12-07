@@ -43,6 +43,8 @@ update this file at each `/end`.
   `core/vault.py` and its test joined the identity allow-list (Michael chose this over moving it into
   `core/identity/`). New dependencies: `cryptography`, `python-multipart` (run `pip install -e ".[dev]"` on the other
   laptop). 109 tests pass. **Not yet tried with real data**: no vault file exists until Michael's first save.
+- **Bitwarden hook-up** (decisions log): the Bitwarden browser extension fills the Vault page's passphrase; item
+  username `Map Coverage vault`, website `http://127.0.0.1:8000`. 110 tests pass.
 
 ## What's next
 
@@ -50,7 +52,8 @@ update this file at each `/end`.
    (7 December), so presumably done; Claude cannot check inside `private\`.
 2. **Michael** (5 min): add the latest map status export (`Maps_Export.xlsx`) and the saved groups page to
    `private\inbox\`, so there is one of each source (brief 4a, Phase 1).
-3. **Michael** (2 min): create a Bitwarden entry with a strong passphrase for the vault (needed when the vault exists).
+3. **Michael** (2 min): create the Bitwarden item: username `Map Coverage vault`, website `http://127.0.0.1:8000`,
+   a generated passphrase of 12+ characters (needed for the first save).
 4. **Michael** (1 min): confirm the date the current groups started (`group_reliable_from`, default 2025-12-07).
 5. **Michael** (2 min): confirm the business account is a collaborator on the GitHub repo.
 6. ~~**Claude**: the vault~~ Built (see above). **Michael**, once there is real data: first "Save to vault" (asks

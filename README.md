@@ -21,6 +21,10 @@ Names live only in `identity.db`. Moving to the other laptop (one laptop at a ti
 2. On the other laptop: double-click **Start Map Coverage.cmd** (or run the VS Code task "Start Map Coverage"). It
    pulls, starts the app and opens the browser; the app shows "The vault is newer" with **Open the vault**.
 
+**Bitwarden:** keep the passphrase in an item with username `Map Coverage vault` and website
+`http://127.0.0.1:8000`. On the Vault page, the Bitwarden browser extension fills it (click the extension or press
+Ctrl+Shift+L). If the browser itself offers to save the passphrase, choose Never.
+
 If both laptops changed since they were last in step, the app says so and does nothing until you tick "Go ahead
 anyway"; the data it replaces is kept in `private\previous\`. The same from a terminal: `vault status`,
 `vault save`, `vault open`. (Import-then-delete is still being built.)
@@ -73,6 +77,6 @@ uvicorn app.main:app --reload            # real data (private\coverage.db)
 $env:APP_MODE = "demo"; uvicorn app.main:app --reload   # demo data; never opens identity.db
 ```
 
-Then open <http://localhost:8000>. To try it on the iPhone over home Wi-Fi, use demo mode only, add
+Then open <http://127.0.0.1:8000>. To try it on the iPhone over home Wi-Fi, use demo mode only, add
 `--host 0.0.0.0` and open `http://<laptop IP>:8000`. With real data the app stays on this laptop (127.0.0.1): its
 Vault screen can replace the databases.

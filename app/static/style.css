@@ -26,3 +26,4 @@ form label.check { display: flex; gap: .5rem; align-items: flex-start; color: va
 dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; }
 dt { color: var(--muted); }
 dd { margin: 0; }
+.account { position: absolute; left: -9999px; width: 1px; height: 1px; } /* for Bitwarden; off screen */

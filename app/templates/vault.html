@@ -25,12 +25,17 @@
   {% set can_save = vault.state in ("local_changed", "conflict") %}
   {% set can_open = vault.state in ("vault_newer", "conflict") %}
   {% if can_save or can_open %}
-    <form method="post" autocomplete="off">
+    <form method="post" action="/vault">
+      {# Bitwarden browser extension: it matches this page on 127.0.0.1:8000 and fills the account and passphrase.
+         The account name is fixed and is not a person's name. #}
+      <input class="account" name="username" type="text" autocomplete="username" value="{{ vault_account }}"
+             readonly tabindex="-1" aria-label="Bitwarden account name">
       <label for="passphrase">Passphrase (from Bitwarden)</label>
-      <input id="passphrase" name="passphrase" type="password" autocomplete="off" required autofocus>
+      <input id="passphrase" name="passphrase" type="password"
+             autocomplete="{{ 'new-password' if not vault.vault_exists else 'current-password' }}" required autofocus>
       {% if can_save and not vault.vault_exists %}
         <label for="passphrase_again">Same again (first save)</label>
-        <input id="passphrase_again" name="passphrase_again" type="password" autocomplete="off" required>
+        <input id="passphrase_again" name="passphrase_again" type="password" autocomplete="new-password" required>
       {% endif %}
       {% if vault.state == "conflict" %}
         <label class="check"><input type="checkbox" name="replace_anyway" value="true">
@@ -42,7 +47,9 @@
         {% if can_open %}<button formaction="/vault/open">Open the vault</button>{% endif %}
       </div>
     </form>
-    <p class="definition">The passphrase is used once and never stored. Saving also commits and pushes the vault file
+    <p class="definition">Fill the passphrase from the Bitwarden browser extension (Ctrl+Shift+L), item
+      "{{ vault_account }}", website <code>http://127.0.0.1:8000</code>. If the browser itself offers to save the
+      passphrase, choose Never. The app uses it once and never stores it. Saving also commits and pushes the vault file
       to GitHub; the start shortcut pulls it on the other laptop.</p>
   {% endif %}
 {% else %}

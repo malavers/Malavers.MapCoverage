@@ -123,3 +123,23 @@ def test_vault_conflict_needs_the_tick_box(cfg, tmp_path):
 def test_demo_mode_has_no_vault(cfg):
     page = TestClient(create_app(replace(cfg, app_mode="demo"))).get("/vault")
     assert "Demo mode does not use the vault" in page.text
+
+
+def test_vault_form_can_be_filled_by_bitwarden(cfg):
+    make_db(cfg.coverage_db, "synthetic coverage")
+    client = TestClient(create_app(cfg))
+    first = client.get("/vault").text
+    assert 'autocomplete="username" value="Map Coverage vault"' in first
+    assert first.count('autocomplete="new-password"') == 2  # first save: Bitwarden can offer to save it
+    page = client.post(
+        "/vault/save", data={"username": "Map Coverage vault", "passphrase": PASS, "passphrase_again": PASS}
+    )
+    assert PASS not in page.text
+    assert cfg.vault_file.exists()
+
+    conn = open_coverage(cfg.coverage_db)  # a change on this laptop, so the form shows again
+    conn.execute("INSERT INTO marker VALUES ('more work')")
+    conn.commit()
+    conn.close()
+    later = client.get("/vault").text
+    assert 'autocomplete="current-password"' in later and 'name="passphrase_again"' not in later
