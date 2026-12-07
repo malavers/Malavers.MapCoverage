@@ -10,15 +10,19 @@ from __future__ import annotations
 import os
 from datetime import date, datetime
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from core import edge, pickup
 from core.config import Config, load_config
 from core.freshness import read_freshness
+from core.ingest.detect import LABELS
 from core.inspector import inspect_paths
+from core.settings import AppSettings, SettingsError, check_url, load_settings, save_settings
 from core.vault import CONFLICT, Vault, VaultError
 from core.vault_git import publish_vault
 
@@ -45,8 +49,14 @@ def open_folder(path: Path) -> None:
     os.startfile(path)  # noqa: S606 - Windows only, a fixed folder from config
 
 
-def create_app(cfg: Config | None = None) -> FastAPI:
+def open_deckhand(url: str, profile: str) -> None:
+    """Open Deckhand in the chosen Edge profile (patched in tests)."""
+    edge.open_in_profile(url, profile)
+
+
+def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) -> FastAPI:
     cfg = cfg or load_config()
+    edge_data = edge_user_data or edge.USER_DATA
     app = FastAPI(title="Map Coverage", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=APP_DIR / "templates")
@@ -65,6 +75,31 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     def sidebar_freshness():
         return read_freshness(cfg.active_db, cfg.freshness_limit_days)
+
+    def app_settings() -> AppSettings:
+        return AppSettings() if cfg.is_demo else load_settings(cfg.private_dir)
+
+    def downloads_dir(settings: AppSettings) -> tuple[Path, str]:
+        """The folder to pick up from, and where that choice came from."""
+        if settings.downloads_dir:
+            return Path(settings.downloads_dir), "set on the Settings page"
+        if settings.edge_profile:
+            folder = edge.profile_download_dir(settings.edge_profile, edge_data)
+            if folder:
+                return folder, "the Edge profile's download folder"
+        return Path.home() / "Downloads", "the Windows default"
+
+    def page(request: Request, template: str, section: str, status_code: int = 200, **extra):
+        settings = app_settings()
+        context = {
+            "section": section,
+            "freshness": sidebar_freshness(),
+            "demo": cfg.is_demo,
+            "app_settings": settings,
+            "deckhand_ready": bool(settings.edge_profile) and not cfg.is_demo,
+            **extra,
+        }
+        return templates.TemplateResponse(request, template, context, status_code=status_code)
 
     def vault_status():
         try:
@@ -85,6 +120,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
                 "limit_days": cfg.freshness_limit_days,
                 "vault": vault_status(),
                 "inbox_count": 0 if cfg.is_demo else len(inbox_files()),
+                "app_settings": app_settings(),
+                "deckhand_ready": bool(app_settings().edge_profile) and not cfg.is_demo,
             },
         )
 
@@ -92,19 +129,15 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         status = vault_status()
         if vault is not None and status is None:
             error = error or "The vault file or this laptop's data could not be read."
-        return templates.TemplateResponse(
+        return page(
             request,
             "vault.html",
-            {
-                "section": "vault",
-                "freshness": sidebar_freshness(),
-                "demo": cfg.is_demo,
-                "vault": status,
-                "message": message,
-                "error": error,
-                "vault_account": VAULT_ACCOUNT,
-            },
+            "vault",
             status_code=400 if error else 200,
+            vault=status,
+            message=message,
+            error=error,
+            vault_account=VAULT_ACCOUNT,
         )
 
     @app.get("/vault", response_class=HTMLResponse)
@@ -139,20 +172,98 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             return vault_page(request, error=f"Not opened: {exc}")
         return vault_page(request, message="Opened. This laptop now has the vault's data.")
 
-    def import_page(request: Request, *, check: str | None = None, error: str | None = None):
-        return templates.TemplateResponse(
+    def import_page(
+        request: Request, *, check: str | None = None, error: str | None = None, message: str | None = None
+    ):
+        settings = app_settings()
+        folder, folder_source = downloads_dir(settings)
+        found = [] if cfg.is_demo else pickup.scan(folder, settings.deckhand_host)
+        return page(
             request,
             "import.html",
-            {
-                "section": "import",
-                "freshness": sidebar_freshness(),
-                "demo": cfg.is_demo,
-                "inbox": cfg.inbox_dir,
-                "files": [] if cfg.is_demo else inbox_files(),
-                "check": check,
-                "error": error,
-            },
+            "import",
+            inbox=cfg.inbox_dir,
+            files=[] if cfg.is_demo else inbox_files(),
+            check=check,
+            error=error,
+            message=message,
+            downloads=folder,
+            downloads_source=folder_source,
+            downloads_exists=folder.is_dir(),
+            downloads_synced=pickup.is_synced(folder),
+            found=found,
+            labels=LABELS,
+            host=settings.deckhand_host,
+            max_age=pickup.MAX_AGE_DAYS,
         )
+
+    @app.post("/import/pickup", response_class=HTMLResponse)
+    def import_pickup(request: Request, names: Annotated[list[str] | None, Form()] = None):
+        if cfg.is_demo:
+            return import_page(request, error="Demo mode does not read the inbox.")
+        settings = app_settings()
+        folder, _ = downloads_dir(settings)
+        moved = pickup.move_to_inbox(folder, names or [], cfg.inbox_dir, settings.deckhand_host)
+        if not moved:
+            return import_page(request, error="Nothing was moved. Tick the files to move.")
+        return import_page(request, message=f"Moved {len(moved)} file{'' if len(moved) == 1 else 's'} to the inbox.")
+
+    # ---- settings and Deckhand ----------------------------------------------------------------------------------
+
+    def settings_page(request: Request, *, message: str | None = None, error: str | None = None):
+        settings = app_settings()
+        folder, folder_source = downloads_dir(settings)
+        return page(
+            request,
+            "settings.html",
+            "settings",
+            status_code=400 if error else 200,
+            profiles=edge.list_profiles(edge_data),
+            folder=folder,
+            folder_source=folder_source,
+            folder_exists=folder.is_dir(),
+            folder_synced=pickup.is_synced(folder),
+            message=message,
+            error=error,
+        )
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_get(request: Request):
+        return settings_page(request)
+
+    @app.post("/settings", response_class=HTMLResponse)
+    def settings_post(
+        request: Request,
+        edge_profile: str = Form(""),
+        deckhand_url: str = Form(""),
+        downloads_dir_override: str = Form(""),
+    ):
+        if cfg.is_demo:
+            return settings_page(request, error="Demo mode does not save settings.")
+        folders = {p.folder for p in edge.list_profiles(edge_data)}
+        if edge_profile and edge_profile not in folders:
+            return settings_page(request, error="That Edge profile was not found on this laptop.")
+        override = downloads_dir_override.strip().strip('"') or None
+        if override and not Path(override).is_dir():
+            return settings_page(request, error="That downloads folder does not exist.")
+        try:
+            settings = AppSettings(edge_profile or None, check_url(deckhand_url), override)
+            save_settings(cfg.private_dir, settings)
+        except SettingsError as exc:
+            return settings_page(request, error=str(exc).capitalize())
+        return settings_page(request, message="Saved.")
+
+    @app.post("/deckhand/open")
+    def deckhand_open(back: str = Form("/import")):
+        settings = app_settings()
+        target = back if back.startswith("/") and not back.startswith("//") else "/import"
+        if cfg.is_demo or not settings.edge_profile:
+            return RedirectResponse("/settings", status_code=303)
+        try:
+            open_deckhand(settings.deckhand_url, settings.edge_profile)
+        except edge.EdgeError:
+            return RedirectResponse("/settings", status_code=303)
+        return RedirectResponse(target, status_code=303)
 
     @app.get("/import", response_class=HTMLResponse)
     def import_get(request: Request):

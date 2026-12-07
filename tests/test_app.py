@@ -173,3 +173,72 @@ def test_import_screen_lists_and_checks_the_inbox(cfg, monkeypatch):
 def test_import_screen_in_demo_mode(cfg):
     page = TestClient(create_app(replace(cfg, app_mode="demo"))).post("/import/check")
     assert "Demo mode does not read the inbox" in page.text
+
+
+# ---- settings, Open Deckhand, Downloads pick-up (fake Edge data, synthetic exports) --------------------------------
+
+
+@pytest.fixture
+def edge_setup(tmp_path):
+    import json
+
+    base = tmp_path / "edge"
+    (base / "Profile 9").mkdir(parents=True)
+    (base / "Local State").write_text(json.dumps({"profile": {"info_cache": {"Profile 9": {"name": "Personal"}}}}))
+    downloads = tmp_path / "dl"
+    downloads.mkdir()
+    (base / "Profile 9" / "Preferences").write_text(json.dumps({"download": {"default_directory": str(downloads)}}))
+    return base, downloads
+
+
+def test_settings_choose_profile_then_open_deckhand(cfg, edge_setup, monkeypatch):
+    base, downloads = edge_setup
+    opened = []
+    monkeypatch.setattr("app.main.open_deckhand", lambda url, profile: opened.append((url, profile)))
+    client = TestClient(create_app(cfg, edge_user_data=base))
+
+    page = client.get("/settings").text
+    assert "Personal (Profile 9)" in page and "Choose the Edge profile in Settings first" in page
+    assert client.post("/deckhand/open", data={"back": "/import"}, follow_redirects=False).headers["location"] == (
+        "/settings"
+    )  # no profile yet
+
+    assert (
+        client.post(
+            "/settings", data={"edge_profile": "Profile 99", "deckhand_url": "https://deckhand.org.au/"}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post("/settings", data={"edge_profile": "Profile 9", "deckhand_url": "http://x.org/"}).status_code == 400
+    )
+    page = client.post("/settings", data={"edge_profile": "Profile 9", "deckhand_url": "https://deckhand.org.au/"})
+    assert "Saved." in page.text and str(downloads) in page.text and "the Edge profile" in page.text
+
+    reply = client.post("/deckhand/open", data={"back": "/vault"}, follow_redirects=False)
+    assert reply.headers["location"] == "/vault" and opened == [("https://deckhand.org.au/", "Profile 9")]
+    reply = client.post("/deckhand/open", data={"back": "https://evil.example/"}, follow_redirects=False)
+    assert reply.headers["location"] == "/import"  # only paths inside the app
+
+
+def test_import_picks_up_from_the_profile_downloads(cfg, edge_setup):
+    from pathlib import Path as P
+
+    from core.demo.exports import write_all
+    from core.demo.world import build_world
+
+    base, downloads = edge_setup
+    files = write_all(build_world(), downloads)
+    for kind in ("history", "status"):
+        P(f"{files[kind]}:Zone.Identifier").write_text(
+            "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://deckhand.org.au/x\r\n"
+        )
+    client = TestClient(create_app(cfg, edge_user_data=base))
+    client.post("/settings", data={"edge_profile": "Profile 9", "deckhand_url": "https://deckhand.org.au/"})
+
+    page = client.get("/import").text
+    assert "Map-History.xlsx" in page and "Source unknown: tick to move" in page  # schedule and groups have no note
+    page = client.post("/import/pickup", data={"names": ["Map-History.xlsx", "Maps_Export.xlsx"]}).text
+    assert "Moved 2 files to the inbox." in page and "Waiting (2 files)" in page
+    assert (cfg.inbox_dir / "Map-History.xlsx").exists() and not files["history"].exists()
+    assert client.post("/import/pickup", data={}).status_code == 200

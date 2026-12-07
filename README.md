@@ -12,7 +12,8 @@ You use it in the browser; no typing needed.
 |---|---|
 | Start the app | Desktop shortcut **Map Coverage**, or double-click `Start Map Coverage.cmd` in this folder. A black window opens (keep it open; that is the app running) and the browser opens at <http://127.0.0.1:8000> |
 | Stop the app | Close the black window |
-| Bring in new exports | **Import** (top right) > **Open folder** > save the files there > reload > **Check files** > **Copy** > paste to Claude |
+| First time on a laptop | **Settings**: choose the Edge profile you use for Deckhand, save |
+| Bring in new exports | **Open Deckhand** (sidebar) > download the exports > **Import** > tick the files found in Downloads > **Move ticked to inbox** > **Check files** > **Copy** > paste to Claude (only while the importer is being built) |
 | Move to the other laptop | **Vault** > **Save to vault** (passphrase from the Bitwarden extension). On the other laptop just start the app: it pulls and offers **Open the vault** |
 | Work with Claude | In VS Code, open the Claude panel, type `/start` at the beginning and `/end` when finishing |
 

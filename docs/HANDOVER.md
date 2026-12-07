@@ -56,6 +56,10 @@ update this file at each `/end`.
   and how-it-works. App icon (`tools/make_icon.py`) on the desktop shortcut and browser tab. Checked in headless Edge
   at desktop and phone widths on synthetic data. **Clarified with Michael:** the app does the routine data work; the
   check result goes to Claude only while the importer is being fitted to the real files (no "Send to Claude" button).
+- **Downloads pick-up, Settings, Open Deckhand** (decisions log, two rows): Deckhand's terms rule out scraping and
+  sharing the login. Settings picks the Edge profile (Michael uses Profile 9) and Deckhand address; the pick-up lists
+  only exports from that site whose content matches, and moves only what is ticked. Groups pages saved with Ctrl+S
+  may show "source unknown" (unconfirmed until a real save). 138 tests pass.
 
 ## What's next
 

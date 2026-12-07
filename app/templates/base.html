@@ -17,6 +17,7 @@
       {% if not demo %}
         <a href="/import" class="{{ 'active' if section == 'import' }}">Import</a>
         <a href="/vault" class="{{ 'active' if section == 'vault' }}">Vault</a>
+        <a href="/settings" class="{{ 'active' if section == 'settings' }}">Settings</a>
       {% endif %}
       <div class="nav-label">Coming later</div>
       <span class="later">Quick answers <small>Phase 2</small></span>
@@ -25,6 +26,14 @@
       <span class="later">Notes <small>Phase 5</small></span>
       <span class="later">Monthly report <small>Phase 6</small></span>
     </nav>
+    {% if not demo %}
+      <form class="deckhand" method="post" action="/deckhand/open">
+        <input type="hidden" name="back" value="{{ request.url.path }}">
+        <button class="deckhand-btn" title="{{ 'Opens ' ~ app_settings.deckhand_url ~ ' in your chosen Edge profile' if deckhand_ready else 'Choose your Edge profile in Settings first' }}">
+          Open Deckhand <span aria-hidden="true">↗</span></button>
+        {% if not deckhand_ready %}<small>Choose the Edge profile in Settings first</small>{% endif %}
+      </form>
+    {% endif %}
     <div class="sidebar-foot">
       {% if freshness and freshness.overall %}Data as of {{ freshness.overall | nice_date }}{% else %}No data loaded yet{% endif %}
     </div>

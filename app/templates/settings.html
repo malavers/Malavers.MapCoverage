@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Settings · Map Coverage{% endblock %}
+{% block heading %}Settings{% endblock %}
+{% block lead %}For this laptop only. Each laptop keeps its own.{% endblock %}
+{% block content %}
+
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="warn">{{ error }}</p>{% endif %}
+
+{% if demo %}
+  <section class="card"><p class="empty">Demo mode does not save settings.</p></section>
+{% else %}
+<form method="post" action="/settings">
+<div class="stack">
+  <section class="card">
+    <h2>Deckhand</h2>
+    <label for="edge_profile">Edge profile to open Deckhand in</label>
+    <select id="edge_profile" name="edge_profile">
+      <option value="">Choose a profile</option>
+      {% for p in profiles %}
+        <option value="{{ p.folder }}" {{ "selected" if p.folder == app_settings.edge_profile }}>{{ p.label }} ({{ p.folder }})</option>
+      {% endfor %}
+    </select>
+    <p class="hint">The profile you are signed in to Deckhand with. "Open Deckhand" in the sidebar uses it.</p>
+
+    <label for="deckhand_url">Deckhand address</label>
+    <input id="deckhand_url" name="deckhand_url" type="url" value="{{ app_settings.deckhand_url }}" required>
+    <p class="hint">Change this if Deckhand moves. Exports are only picked up from this site
+      (now <strong>{{ app_settings.deckhand_host }}</strong>).</p>
+  </section>
+
+  <section class="card">
+    <h2>Downloads</h2>
+    <p>The app picks up exports from <span class="path">{{ folder }}</span>
+      <span class="muted">({{ folder_source }})</span>.</p>
+    {% if not folder_exists %}
+      <p class="warn">This folder does not exist yet. Edge creates it on the first download, or choose another below.</p>
+    {% endif %}
+    {% if folder_synced %}
+      <p class="warn">This folder is synced to the cloud (OneDrive or similar), so exports with names upload before the
+        app can move them. Better: in Edge (this profile) go to Settings &gt; Downloads &gt; Location and choose a local
+        folder such as <code>C:\Users\&lt;you&gt;\Downloads</code>.</p>
+    {% endif %}
+    <label for="downloads_dir_override">Use a different folder (optional)</label>
+    <input id="downloads_dir_override" name="downloads_dir_override" type="text"
+           value="{{ app_settings.downloads_dir or '' }}" placeholder="Leave blank to follow the Edge profile">
+    <p class="hint">Paste a folder path. Leave blank to use wherever the chosen Edge profile saves downloads.</p>
+  </section>
+</div>
+<div class="buttons"><button>Save settings</button></div>
+</form>
+{% endif %}
+{% endblock %}

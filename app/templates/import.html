@@ -4,6 +4,7 @@
 {% block lead %}Bring fresh exports into the app. Raw files are only read here, and deleted once imported.{% endblock %}
 {% block content %}
 
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="warn">{{ error }}</p>{% endif %}
 
 {% if demo %}
@@ -13,8 +14,42 @@
   <section class="card step-section">
     <span class="num">1</span>
     <div>
-      <h3>Save the exports in the inbox</h3>
-      <p>Download them as usual, then save or move them into this folder. File names can stay as downloaded.</p>
+      <h3>Get the exports into the inbox</h3>
+      <p>Click <strong>Open Deckhand</strong> (sidebar), download the exports as usual, then come back here.</p>
+
+      <h4 class="subhead">From Downloads</h4>
+      {% if found %}
+        <form method="post" action="/import/pickup">
+          <table>
+            <thead><tr><th></th><th>File</th><th>Export</th><th>Source</th><th class="num">Downloaded</th></tr></thead>
+            <tbody>
+            {% for f in found %}
+              <tr class="found-row">
+                <td><input type="checkbox" name="names" value="{{ f.name }}"
+                     {{ "checked" if f.status == "ready" }} {{ "disabled" if f.status == "other_site" }}
+                     aria-label="Move {{ f.name }}"></td>
+                <td>{{ f.name }}</td>
+                <td>{{ labels[f.kind] }}</td>
+                <td class="source {{ f.status }}">
+                  {% if f.status == "ready" %}{{ host }}
+                  {% elif f.status == "unknown_source" %}Source unknown: tick to move
+                  {% else %}Another site: left alone{% endif %}</td>
+                <td class="num">{{ f.modified.strftime("%d %b %H:%M") }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          <div class="buttons"><button>Move ticked to inbox</button></div>
+        </form>
+      {% else %}
+        <p class="empty">No exports from {{ host }} in the last {{ max_age }} days.</p>
+      {% endif %}
+      <p class="hint">Watching <span class="path">{{ downloads }}</span> ({{ downloads_source }}). Only files from
+        {{ host }} whose content is a map history, map status, weekly schedule or groups page are listed; everything
+        else in the folder is ignored. <a href="/settings">Change</a></p>
+      {% if downloads_synced %}<p class="warn">This downloads folder is synced to the cloud. See Settings.</p>{% endif %}
+
+      <h4 class="subhead">Or by hand</h4>
       <div class="card-head">
         <span class="path">{{ inbox }}</span>
         <form class="inline" method="post" action="/import/open-folder"><button class="secondary">Open folder</button></form>
