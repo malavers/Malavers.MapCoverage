@@ -24,10 +24,6 @@ class DemoError(RuntimeError):
     pass
 
 
-def default_demo_path(data_dir: Path) -> Path:
-    return data_dir / "demo" / "coverage.db"
-
-
 def _demo_ids(world: World) -> dict[int, str]:
     rng = random.Random(f"demo-ids-{world.seed}")
     ids: dict[int, str] = {}
@@ -180,7 +176,7 @@ def make_demo(
 def main(argv: list[str] | None = None) -> int:
     cfg = load_config()
     parser = argparse.ArgumentParser(prog="make-demo", description="Build a synthetic, name-free coverage.db.")
-    parser.add_argument("--out", type=Path, default=default_demo_path(cfg.data_dir))
+    parser.add_argument("--out", type=Path, default=cfg.demo_db)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--force", action="store_true", help="replace an existing demo file")
     args = parser.parse_args(argv)

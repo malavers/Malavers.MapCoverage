@@ -57,4 +57,10 @@ make-demo --force
 
 ## Run
 
-Coming in Phase 0 step 6: `uvicorn app.main:app --reload`, then open <http://localhost:8000>.
+```powershell
+uvicorn app.main:app --reload            # real data (data\coverage.db)
+$env:APP_MODE = "demo"; uvicorn app.main:app --reload   # demo data; never opens identity.db
+```
+
+Then open <http://localhost:8000>. To try it on the iPhone over home Wi-Fi, add `--host 0.0.0.0` and open
+`http://<laptop IP>:8000`.

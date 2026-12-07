@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Data as of</h1>
+
+{% if not freshness.db_exists %}
+  <p class="empty">No data loaded yet. Imports arrive in Phase 1.</p>
+{% elif freshness.demo_as_of %}
+  <p>Synthetic demo data, as of {{ freshness.demo_as_of | nice_date }}.</p>
+{% else %}
+  {% if freshness.any_stale %}
+    <p class="warn">Some data is older than {{ limit_days }} days or missing. Download a fresh set of exports.</p>
+  {% endif %}
+  <table>
+    <thead><tr><th>Source</th><th>Data as of</th></tr></thead>
+    <tbody>
+    {% for s in freshness.sources %}
+      <tr class="{{ 'stale' if s.stale }}">
+        <td>{{ s.label }}</td>
+        <td>{{ s.data_as_of | nice_date if s.data_as_of else 'Not loaded' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="definition">The date each export was downloaded. Anything that combines sources uses the oldest.</p>
+{% endif %}
+{% endblock %}

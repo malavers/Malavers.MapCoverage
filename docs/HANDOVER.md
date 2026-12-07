@@ -36,7 +36,9 @@ update this file at each `/end`.
       staged index). `make-demo` runs it on its output. Name normalising moved to `core/text.py`. 63 tests pass.
    5. ~~The canary end-to-end test~~ Done 7 December: `tests/test_canary.py` passes (76 tests). First-form parsers
       in `core/ingest/`, pipeline `core/ingest/pipeline.py`, log filter `core/logs.py`, stand-ins
-      `core/report/pdf.py` and `core/insights.py`. **Phase 0 so far can now be committed** (waiting on Michael's OK).
-   6. A bare FastAPI app that starts and shows "data as of" (empty).
+      `core/report/pdf.py` and `core/insights.py`. Committed and pushed as `32a4bf6` through the leak hook.
+   6. ~~A bare FastAPI app~~ Done 7 December: `app/main.py`, home page shows "data as of" per source (oldest wins,
+      stale warning past `freshness_limit_days`), demo badge, phone-width CSS; `core/freshness.py`; `APP_MODE` env
+      overrides config. No htmx yet (added when a screen needs it). 82 tests pass. **Phase 0 complete.**
 5. **Michael**, before Phase 1: confirm `group_reliable_from` (brief section 14). Then provide one of each export as
    asked in brief 4a.

@@ -1,0 +1,16 @@
+/* Plain, uncluttered, phone-width first (brief principle 6). */
+:root { --ink: #1f2933; --muted: #616e7c; --line: #d9dee3; --warn: #8a4b00; --warn-bg: #fff4e5; --accent: #2d5f8b; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
+header { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 600; }
+.badge { font-size: .8rem; padding: .1rem .5rem; border-radius: 1rem; background: var(--warn-bg); color: var(--warn); }
+main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.3rem; margin: .5rem 0 1rem; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .5rem .25rem; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--muted); font-size: .9rem; }
+tr.stale td:last-child { color: var(--warn); }
+.definition, .empty { color: var(--muted); font-size: .9rem; }
+.warn { background: var(--warn-bg); color: var(--warn); padding: .5rem .75rem; border-radius: .25rem; }
+footer { max-width: 40rem; margin: 1rem auto; padding: 0 1rem; color: var(--muted); font-size: .85rem; }

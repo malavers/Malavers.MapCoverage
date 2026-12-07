@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Map Coverage{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body>
+  <header>
+    <span class="brand">Map Coverage</span>
+    {% if demo %}<span class="badge">Demo data</span>{% endif %}
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <footer>
+    {% if freshness and freshness.overall %}Data as of {{ freshness.overall | nice_date }}{% else %}No data loaded yet{% endif %}
+  </footer>
+</body>
+</html>

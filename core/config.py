@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from dataclasses import dataclass
 from datetime import date
@@ -31,6 +32,15 @@ class Config:
         return self.data_dir / "coverage.db"
 
     @property
+    def demo_db(self) -> Path:
+        return self.data_dir / "demo" / "coverage.db"
+
+    @property
+    def active_db(self) -> Path:
+        """The coverage.db the app shows: the demo file in demo mode."""
+        return self.demo_db if self.is_demo else self.coverage_db
+
+    @property
     def is_demo(self) -> bool:
         return self.app_mode == "demo"
 
@@ -57,7 +67,7 @@ def load_config(path: Path | None = None, project_root: Path = PROJECT_ROOT) -> 
     try:
         identity_dir = Path(raw["identity_dir"])
         data_dir = Path(raw.get("data_dir", "data"))
-        app_mode = raw.get("app_mode", "normal")
+        app_mode = os.environ.get("APP_MODE") or raw.get("app_mode", "normal")  # APP_MODE=demo wins
         group_reliable_from = raw["group_reliable_from"]
     except KeyError as exc:
         raise ConfigError(f"config is missing {exc.args[0]}") from None
