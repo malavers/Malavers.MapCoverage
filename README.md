@@ -4,6 +4,35 @@ A small local tool that supports the existing territory assignment app. It answe
 what to assign, and builds a monthly report. It never writes back to the assignment app. What it does and why is in
 [PROJECT_BRIEF.md](PROJECT_BRIEF.md).
 
+## Day to day (start here)
+
+You use it in the browser; no typing needed.
+
+| To do this | Click |
+|---|---|
+| Start the app | Desktop shortcut **Map Coverage**, or double-click `Start Map Coverage.cmd` in this folder. A black window opens (keep it open; that is the app running) and the browser opens at <http://127.0.0.1:8000> |
+| Stop the app | Close the black window |
+| Bring in new exports | **Import** (top right) > **Open folder** > save the files there > reload > **Check files** > **Copy** > paste to Claude |
+| Move to the other laptop | **Vault** > **Save to vault** (passphrase from the Bitwarden extension). On the other laptop just start the app: it pulls and offers **Open the vault** |
+| Work with Claude | In VS Code, open the Claude panel, type `/start` at the beginning and `/end` when finishing |
+
+From VS Code instead of the desktop: `Ctrl+Shift+P` > **Tasks: Run Task** > **Start Map Coverage**.
+
+**If you are coming from C#:**
+
+| Here | Like in .NET |
+|---|---|
+| `.venv\` | the restored packages (`bin`/`obj` + NuGet cache) for this project only |
+| `pyproject.toml` | the `.csproj`: dependencies and command names |
+| `pip install -e ".[dev]"` | `dotnet restore` (once per laptop, and after a dependency is added) |
+| `.venv\Scripts\Activate.ps1` | puts this project's commands (`pytest`, `inspect`, `vault`...) on the terminal's path; the prompt shows `(.venv)` |
+| `pytest` | `dotnet test` |
+| `uvicorn app.main:app --reload` | `dotnet watch run` |
+| `ruff check .` / `ruff format .` | analyzers / `dotnet format` |
+
+Terminal in VS Code: ``Ctrl+` `` (opens PowerShell in this folder). You only need it for the commands in the sections
+below; daily use is the browser.
+
 ## Where real data lives
 
 ```
@@ -44,7 +73,8 @@ check-leaks --install-hook             # git pre-commit leak scan (brief 2a); on
 
 ## Inspect new exports
 
-Save exports in `private\inbox\`, then run `inspect` and paste its output into chat. It prints sheet names,
+In the app: **Import** (top right), **Open folder**, save the exports there, **Check files**, look the result over,
+**Copy** and paste it into chat. From a terminal the same is `inspect`. It prints sheet names,
 headings, column types, row counts, date ranges, data checks and a few sample rows, with every person masked
 (`Name-A`); map numbers and map names are shown. It never prints a name, and never opens `identity.db`.
 

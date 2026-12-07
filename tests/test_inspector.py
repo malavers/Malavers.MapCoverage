@@ -95,3 +95,14 @@ def test_other_files_are_skipped_and_missing_paths_refused(tmp_path: Path, capsy
     assert "skipped" in inspect_paths([tmp_path]) and "Zzyzx" not in inspect_paths([tmp_path])
     assert main([str(tmp_path / "nope")]) == 1
     assert "not found: nope" in capsys.readouterr().out
+
+
+def test_missing_inbox_is_created(tmp_path: Path, monkeypatch, capsys):
+    from dataclasses import replace
+
+    import core.config as config
+
+    base = config.load_config(config.PROJECT_ROOT / "config.example.toml")
+    monkeypatch.setattr(config, "load_config", lambda: replace(base, private_dir=tmp_path / "p"))
+    assert main([]) == 0
+    assert (tmp_path / "p" / "inbox").is_dir() and "created the inbox" in capsys.readouterr().out

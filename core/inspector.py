@@ -452,7 +452,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="inspect", description="Name-free summary of raw exports (brief 4a).")
     parser.add_argument("paths", nargs="*", type=Path, help="files or folders (default: the private inbox)")
     args = parser.parse_args(argv)
-    paths = args.paths or [load_config().inbox_dir]
+    if not args.paths:
+        inbox = load_config().inbox_dir
+        if not inbox.is_dir():
+            inbox.mkdir(parents=True)
+            print(f"inspect: created the inbox at {inbox}. Save the exports there and run inspect again.")
+            return 0
+    paths = args.paths or [inbox]
     missing = [p for p in paths if not p.exists()]
     if missing:
         print("inspect: not found: " + ", ".join(p.name for p in missing))

@@ -49,6 +49,13 @@ update this file at each `/end`.
 - **Phase 1 started: `inspect` built** (`core/inspector.py`, command `inspect`; decisions log). Tested on the
   synthetic exports and on hostile layouts (names in title rows, extra columns, a different groups page): no name or
   name word appears in the output. No unmatched-name count (would need `identity.db`). 118 tests pass.
+- **Import screen, first part** (mock-up approved): `/import` with Open folder (creates the inbox if missing),
+  the waiting files, Check files (runs inspect) and Copy. `inspect` also creates a missing inbox. 121 tests pass.
+- **UI redesign** (Michael chose sidebar + cards): dark sidebar with Home, Import, Vault and greyed "coming later"
+  sections; Home dashboard (next-step card, data as of, vault card); Import as numbered steps; Vault with status pill
+  and how-it-works. App icon (`tools/make_icon.py`) on the desktop shortcut and browser tab. Checked in headless Edge
+  at desktop and phone widths on synthetic data. **Clarified with Michael:** the app does the routine data work; the
+  check result goes to Claude only while the importer is being fitted to the real files (no "Send to Claude" button).
 
 ## What's next
 

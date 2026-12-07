@@ -1,59 +1,77 @@
 {% extends "base.html" %}
 {% block title %}Vault · Map Coverage{% endblock %}
+{% block heading %}Vault{% endblock %}
+{% block lead %}Move your data between laptops, encrypted. One laptop at a time.{% endblock %}
 {% block content %}
-<h1>Vault</h1>
 
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="warn">{{ error }}</p>{% endif %}
 
 {% if demo %}
-  <p class="empty">Demo mode does not use the vault.</p>
+  <section class="card"><p class="empty">Demo mode does not use the vault.</p></section>
 {% elif vault %}
-  <p class="state">
-    {% if vault.state == "empty" %}No vault and no data on this laptop yet. Import exports first, then save here.
-    {% elif vault.state == "in_sync" %}This laptop and the vault are in step. Nothing to do.
-    {% elif vault.state == "local_changed" %}This laptop has changes that are not in the vault. Save them so the other laptop can open them.
-    {% elif vault.state == "vault_newer" %}The vault is newer than this laptop's data. Open it to carry on from the other laptop.
-    {% else %}Both changed: this laptop has changes, and the vault was saved on the other laptop since. Only one can be kept.
-    {% endif %}
-  </p>
-  <dl>
-    <dt>Vault saved</dt><dd>{{ vault.vault_saved_at | nice_time if vault.vault_saved_at else "Not yet" }}</dd>
-    <dt>Last in step here</dt><dd>{{ vault.synced_at | nice_time if vault.synced_at else "Never" }}</dd>
-  </dl>
+<div class="grid">
+  <section class="card">
+    <div class="card-head">
+      <h2>This laptop</h2>
+      {% include "_vault_pill.html" %}
+    </div>
+    <p>
+      {% if vault.state == "empty" %}No vault and no data on this laptop yet. Import exports first, then save here.
+      {% elif vault.state == "in_sync" %}This laptop and the vault are in step. Nothing to do.
+      {% elif vault.state == "local_changed" %}This laptop has changes that are not in the vault. Save them so the other laptop can open them.
+      {% elif vault.state == "vault_newer" %}The vault is newer than this laptop's data. Open it to carry on from the other laptop.
+      {% else %}Both changed: this laptop has changes, and the vault was saved on the other laptop since. Only one can be kept.
+      {% endif %}
+    </p>
+    <dl>
+      <dt>Vault saved</dt><dd>{{ vault.vault_saved_at | nice_time if vault.vault_saved_at else "Not yet" }}</dd>
+      <dt>Last in step here</dt><dd>{{ vault.synced_at | nice_time if vault.synced_at else "Never" }}</dd>
+    </dl>
 
-  {% set can_save = vault.state in ("local_changed", "conflict") %}
-  {% set can_open = vault.state in ("vault_newer", "conflict") %}
-  {% if can_save or can_open %}
-    <form method="post" action="/vault">
-      {# Bitwarden browser extension: it matches this page on 127.0.0.1:8000 and fills the account and passphrase.
-         The account name is fixed and is not a person's name. #}
-      <input class="account" name="username" type="text" autocomplete="username" value="{{ vault_account }}"
-             readonly tabindex="-1" aria-label="Bitwarden account name">
-      <label for="passphrase">Passphrase (from Bitwarden)</label>
-      <input id="passphrase" name="passphrase" type="password"
-             autocomplete="{{ 'new-password' if not vault.vault_exists else 'current-password' }}" required autofocus>
-      {% if can_save and not vault.vault_exists %}
-        <label for="passphrase_again">Same again (first save)</label>
-        <input id="passphrase_again" name="passphrase_again" type="password" autocomplete="new-password" required>
-      {% endif %}
-      {% if vault.state == "conflict" %}
-        <label class="check"><input type="checkbox" name="replace_anyway" value="true">
-          Go ahead anyway. Opening keeps this laptop's data in <code>private\previous\</code>; saving replaces the
-          other laptop's work in the vault.</label>
-      {% endif %}
-      <div class="buttons">
-        {% if can_save %}<button formaction="/vault/save">Save to vault</button>{% endif %}
-        {% if can_open %}<button formaction="/vault/open">Open the vault</button>{% endif %}
-      </div>
-    </form>
-    <p class="definition">Fill the passphrase from the Bitwarden browser extension (Ctrl+Shift+L), item
-      "{{ vault_account }}", website <code>http://127.0.0.1:8000</code>. If the browser itself offers to save the
-      passphrase, choose Never. The app uses it once and never stores it. Saving also commits and pushes the vault file
-      to GitHub; the start shortcut pulls it on the other laptop.</p>
-  {% endif %}
+    {% set can_save = vault.state in ("local_changed", "conflict") %}
+    {% set can_open = vault.state in ("vault_newer", "conflict") %}
+    {% if can_save or can_open %}
+      <form method="post" action="/vault">
+        {# Bitwarden browser extension: it matches this page on 127.0.0.1:8000 and fills the account and passphrase.
+           The account name is fixed and is not a person's name. #}
+        <input class="account" name="username" type="text" autocomplete="username" value="{{ vault_account }}"
+               readonly tabindex="-1" aria-label="Bitwarden account name">
+        <label for="passphrase">Passphrase</label>
+        <input id="passphrase" name="passphrase" type="password"
+               autocomplete="{{ 'new-password' if not vault.vault_exists else 'current-password' }}" required autofocus>
+        {% if can_save and not vault.vault_exists %}
+          <label for="passphrase_again">Same again (first save)</label>
+          <input id="passphrase_again" name="passphrase_again" type="password" autocomplete="new-password" required>
+        {% endif %}
+        {% if vault.state == "conflict" %}
+          <label class="check"><input type="checkbox" name="replace_anyway" value="true">
+            Go ahead anyway. Opening keeps this laptop's data in <code>private\previous\</code>; saving replaces the
+            other laptop's work in the vault.</label>
+        {% endif %}
+        <div class="buttons">
+          {% if can_save %}<button formaction="/vault/save">Save to vault</button>{% endif %}
+          {% if can_open %}<button formaction="/vault/open" class="{{ 'secondary' if can_save }}">Open the vault</button>{% endif %}
+        </div>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li class="step"><span class="num">1</span><div><div class="title">Save on this laptop</div>
+        <p>Save to vault encrypts both databases and sends the vault file to GitHub.</p></div></li>
+      <li class="step"><span class="num">2</span><div><div class="title">Start the app on the other laptop</div>
+        <p>The desktop shortcut gets the latest vault first, then the app offers Open the vault.</p></div></li>
+      <li class="step"><span class="num">3</span><div><div class="title">Passphrase from Bitwarden</div>
+        <p>Click the Bitwarden extension (or Ctrl+Shift+L) to fill it: item "{{ vault_account }}", website
+           <code>http://127.0.0.1:8000</code>. If the browser offers to save it, choose Never.</p></div></li>
+    </ol>
+    <p class="definition">The passphrase is used once and never stored.</p>
+  </section>
+</div>
 {% else %}
-  <p class="empty">The vault status could not be read.</p>
+  <section class="card"><p class="empty">The vault status could not be read.</p></section>
 {% endif %}
-<p><a href="/">Back</a></p>
 {% endblock %}

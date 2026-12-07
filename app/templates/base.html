@@ -5,17 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Map Coverage{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+  <link rel="icon" type="image/png" href="{{ url_for('static', path='icon.png') }}">
 </head>
 <body>
-  <header>
-    <span class="brand">Map Coverage</span>
-    {% if demo %}<span class="badge">Demo data</span>{% else %}<a class="nav" href="/vault">Vault</a>{% endif %}
-  </header>
-  <main>
+  {% set section = section | default("home") %}
+  <aside class="sidebar">
+    <a class="brand" href="/"><img src="{{ url_for('static', path='icon.png') }}" alt=""><span>Map<br>Coverage</span></a>
+    {% if demo %}<span class="badge-demo">Demo data</span>{% endif %}
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if section == 'home' }}">Home</a>
+      {% if not demo %}
+        <a href="/import" class="{{ 'active' if section == 'import' }}">Import</a>
+        <a href="/vault" class="{{ 'active' if section == 'vault' }}">Vault</a>
+      {% endif %}
+      <div class="nav-label">Coming later</div>
+      <span class="later">Quick answers <small>Phase 2</small></span>
+      <span class="later">Groups and week <small>Phase 3</small></span>
+      <span class="later">What to assign <small>Phase 4</small></span>
+      <span class="later">Notes <small>Phase 5</small></span>
+      <span class="later">Monthly report <small>Phase 6</small></span>
+    </nav>
+    <div class="sidebar-foot">
+      {% if freshness and freshness.overall %}Data as of {{ freshness.overall | nice_date }}{% else %}No data loaded yet{% endif %}
+    </div>
+  </aside>
+  <main class="page">
+    <header class="page-head">
+      <h1>{% block heading %}Map Coverage{% endblock %}</h1>
+      <p class="lead">{% block lead %}{% endblock %}</p>
+    </header>
     {% block content %}{% endblock %}
   </main>
-  <footer>
-    {% if freshness and freshness.overall %}Data as of {{ freshness.overall | nice_date }}{% else %}No data loaded yet{% endif %}
-  </footer>
 </body>
 </html>

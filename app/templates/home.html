@@ -1,38 +1,103 @@
 {% extends "base.html" %}
+{% block heading %}Home{% endblock %}
+{% block lead %}Where things stand and what to do next.{% endblock %}
 {% block content %}
+
 {% if vault and vault.state in ("vault_newer", "local_changed", "conflict") %}
-  <div class="banner">
+  <div class="alert {{ 'bad' if vault.state == 'conflict' else 'info' if vault.state == 'vault_newer' else 'warn' }}">
+    <span>
     {% if vault.state == "vault_newer" %}
       The vault is newer than this laptop{% if vault.vault_saved_at %} (saved {{ vault.vault_saved_at | nice_time }}){% endif %}.
-      <a class="button" href="/vault">Open the vault</a>
+      Open it to carry on from the other laptop.
     {% elif vault.state == "local_changed" %}
-      This laptop has changes not in the vault. <a class="button" href="/vault">Save to vault</a>
+      This laptop has changes not in the vault. Save them before you switch laptops.
     {% else %}
-      This laptop and the vault both changed. <a class="button" href="/vault">Sort it out</a>
+      This laptop and the vault both changed since they were last in step.
     {% endif %}
+    </span>
+    <a class="button" href="/vault">{{ "Open the vault" if vault.state == "vault_newer" else "Save to vault" if vault.state == "local_changed" else "Sort it out" }}</a>
   </div>
 {% endif %}
-<h1>Data as of</h1>
 
-{% if not freshness.db_exists %}
-  <p class="empty">No data loaded yet. Imports arrive in Phase 1.</p>
-{% elif freshness.demo_as_of %}
-  <p>Synthetic demo data, as of {{ freshness.demo_as_of | nice_date }}.</p>
-{% else %}
-  {% if freshness.any_stale %}
-    <p class="warn">Some data is older than {{ limit_days }} days or missing. Download a fresh set of exports.</p>
+<div class="stack">
+  {% if not demo and not freshness.db_exists %}
+  <section class="card">
+    <h2>Next step: get your data in</h2>
+    <ol class="steps">
+      <li class="step {{ 'done' if inbox_count }}">
+        <span class="num">{{ "✓" if inbox_count else "1" }}</span>
+        <div>
+          <div class="title">Save the exports in the inbox</div>
+          <p>{% if inbox_count %}{{ inbox_count }} file{{ "" if inbox_count == 1 else "s" }} waiting.
+             {% else %}Map history, map status, weekly schedules and the saved groups page.{% endif %}</p>
+        </div>
+        <a class="button {{ 'secondary' if inbox_count }} action" href="/import">Go to Import</a>
+      </li>
+      <li class="step">
+        <span class="num">2</span>
+        <div>
+          <div class="title">Check the files</div>
+          <p>Import &gt; Check files. While the importer is being built, copy the result to Claude so it can be fitted
+             to your files.</p>
+        </div>
+      </li>
+      <li class="step later">
+        <span class="num">3</span>
+        <div>
+          <div class="title">Import</div>
+          <p>Preview what changes, then import. The raw files are deleted afterwards. Coming in Phase 1.</p>
+        </div>
+      </li>
+    </ol>
+  </section>
   {% endif %}
-  <table>
-    <thead><tr><th>Source</th><th>Data as of</th></tr></thead>
-    <tbody>
-    {% for s in freshness.sources %}
-      <tr class="{{ 'stale' if s.stale }}">
-        <td>{{ s.label }}</td>
-        <td>{{ s.data_as_of | nice_date if s.data_as_of else 'Not loaded' }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  <p class="definition">The date each export was downloaded. Anything that combines sources uses the oldest.</p>
-{% endif %}
+
+  <div class="grid">
+    <section class="card">
+      <div class="card-head">
+        <h2>Data as of</h2>
+        {% if freshness.db_exists and not freshness.demo_as_of %}
+          <span class="pill {{ 'warn' if freshness.any_stale else 'ok' }}">{{ "Needs refresh" if freshness.any_stale else "Up to date" }}</span>
+        {% endif %}
+      </div>
+      {% if not freshness.db_exists %}
+        <p class="empty">No data loaded yet.</p>
+      {% elif freshness.demo_as_of %}
+        <p>Synthetic demo data, as of {{ freshness.demo_as_of | nice_date }}.</p>
+      {% else %}
+        {% if freshness.any_stale %}
+          <p class="warn">Some data is older than {{ limit_days }} days or missing. Download a fresh set of exports.</p>
+        {% endif %}
+        <table>
+          <tbody>
+          {% for s in freshness.sources %}
+            <tr class="{{ 'stale' if s.stale }}">
+              <td>{{ s.label }}</td>
+              <td class="num">{{ s.data_as_of | nice_date if s.data_as_of else 'Not loaded' }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <p class="definition">The date each export was downloaded. Anything that combines sources uses the oldest.</p>
+      {% endif %}
+    </section>
+
+    {% if not demo %}
+    <section class="card">
+      <div class="card-head">
+        <h2>Vault</h2>
+        {% include "_vault_pill.html" %}
+      </div>
+      <p class="muted">Both databases, encrypted, for moving between laptops.</p>
+      {% if vault %}
+        <dl>
+          <dt>Vault saved</dt><dd>{{ vault.vault_saved_at | nice_time if vault.vault_saved_at else "Not yet" }}</dd>
+          <dt>Last in step here</dt><dd>{{ vault.synced_at | nice_time if vault.synced_at else "Never" }}</dd>
+        </dl>
+      {% endif %}
+      <div class="buttons"><a class="button secondary" href="/vault">Open Vault page</a></div>
+    </section>
+    {% endif %}
+  </div>
+</div>
 {% endblock %}

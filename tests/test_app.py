@@ -143,3 +143,33 @@ def test_vault_form_can_be_filled_by_bitwarden(cfg):
     conn.close()
     later = client.get("/vault").text
     assert 'autocomplete="current-password"' in later and 'name="passphrase_again"' not in later
+
+
+# ---- import screen (synthetic exports only) ------------------------------------------------------------------------
+
+
+def test_import_screen_lists_and_checks_the_inbox(cfg, monkeypatch):
+    from core.demo.exports import write_all
+    from core.demo.world import CANARY_NAMES, build_world
+
+    opened = []
+    monkeypatch.setattr("app.main.open_folder", opened.append)
+    client = TestClient(create_app(cfg))
+    assert "Nothing waiting" in client.get("/import").text
+    assert client.post("/import/check").status_code == 200  # empty inbox: a message, not a crash
+
+    client.post("/import/open-folder")
+    assert opened == [cfg.inbox_dir] and cfg.inbox_dir.is_dir()  # created if missing
+
+    write_all(build_world(), cfg.inbox_dir)
+    page = client.get("/import").text
+    assert "Waiting (4 files)" in page and "Maps_Export.xlsx" in page
+    page = client.post("/import/check").text
+    assert "looks like: history" in page and "Name-A" in page and 'id="copy"' in page
+    for name in CANARY_NAMES:
+        assert name not in page
+
+
+def test_import_screen_in_demo_mode(cfg):
+    page = TestClient(create_app(replace(cfg, app_mode="demo"))).post("/import/check")
+    assert "Demo mode does not read the inbox" in page.text

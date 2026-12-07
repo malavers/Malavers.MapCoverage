@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Import · Map Coverage{% endblock %}
+{% block heading %}Import{% endblock %}
+{% block lead %}Bring fresh exports into the app. Raw files are only read here, and deleted once imported.{% endblock %}
+{% block content %}
+
+{% if error %}<p class="warn">{{ error }}</p>{% endif %}
+
+{% if demo %}
+  <section class="card"><p class="empty">Demo mode does not read the inbox.</p></section>
+{% else %}
+<div class="stack">
+  <section class="card step-section">
+    <span class="num">1</span>
+    <div>
+      <h3>Save the exports in the inbox</h3>
+      <p>Download them as usual, then save or move them into this folder. File names can stay as downloaded.</p>
+      <div class="card-head">
+        <span class="path">{{ inbox }}</span>
+        <form class="inline" method="post" action="/import/open-folder"><button class="secondary">Open folder</button></form>
+      </div>
+      <ul class="checklist">
+        <li><strong>Map history</strong>: the <code>.xlsx</code> with the <code>Map-History</code> sheet</li>
+        <li><strong>Map status</strong>: <code>Maps_Export.xlsx</code></li>
+        <li><strong>Weekly schedules</strong>: one <code>.xlsx</code> per week, as many weeks as you have</li>
+        <li><strong>Saturday groups</strong>: the Groups page saved from the browser (<code>.html</code>)</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="card step-section">
+    <span class="num">2</span>
+    <div>
+      <div class="card-head">
+        <h3>Waiting ({{ files | length }} file{{ "" if files | length == 1 else "s" }})</h3>
+        <a class="button secondary" href="/import">Refresh</a>
+      </div>
+      {% if files %}
+        <table>
+          <thead><tr><th>File</th><th>Type</th><th class="num">Size</th></tr></thead>
+          <tbody>
+          {% for f in files %}
+            <tr><td>{{ f.name }}</td><td>{{ f.kind }}</td><td class="num">{{ f.kb }} KB</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <form method="post" action="/import/check"><div class="buttons"><button>Check files</button></div></form>
+        <p class="definition">Checking reads the files and reports their layout and any data problems. It changes nothing.</p>
+      {% else %}
+        <p class="empty">Nothing waiting. Save the exports in the folder above, then press Refresh.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if check %}
+  <section class="card step-section">
+    <span class="num">3</span>
+    <div>
+      <div class="card-head">
+        <h3>Check result</h3>
+        <button type="button" id="copy" class="secondary">Copy</button>
+      </div>
+      <p>While the importer is being built, Claude needs this to fit it to your files: look it over, then Copy and
+         paste it into the Claude chat. People show only as Name-A, Name-B or shapes such as "2 words"; if you see a
+         real name, don't paste it, just say what kind of thing leaked.</p>
+      <pre class="check" id="check">{{ check }}</pre>
+      <script>
+        document.getElementById("copy").addEventListener("click", async (e) => {
+          await navigator.clipboard.writeText(document.getElementById("check").textContent);
+          e.target.textContent = "Copied";
+        });
+      </script>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card step-section later">
+    <span class="num">{{ 4 if check else 3 }}</span>
+    <div>
+      <h3>Import</h3>
+      <p>Preview exactly what will change, then import. The raw files are deleted once the import is confirmed.
+         The app does this on its own: no AI involved.</p>
+      <div class="buttons"><button disabled>Preview import</button></div>
+      <p class="definition">Coming in Phase 1, once the importer matches your real files.</p>
+    </div>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

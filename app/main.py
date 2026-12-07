@@ -7,16 +7,18 @@ The passphrase is taken from the form, used, and dropped: never logged, stored o
 
 from __future__ import annotations
 
+import os
 from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from core.config import Config, load_config
 from core.freshness import read_freshness
+from core.inspector import inspect_paths
 from core.vault import CONFLICT, Vault, VaultError
 from core.vault_git import publish_vault
 
@@ -35,6 +37,14 @@ def nice_time(moment: datetime) -> str:
     return f"{local.day} {local:%b %Y %H:%M}"
 
 
+KINDS = {".xlsx": "spreadsheet", ".xlsm": "spreadsheet", ".html": "web page", ".htm": "web page"}
+
+
+def open_folder(path: Path) -> None:
+    """Open a folder in Explorer (this laptop only; the app listens on 127.0.0.1)."""
+    os.startfile(path)  # noqa: S606 - Windows only, a fixed folder from config
+
+
 def create_app(cfg: Config | None = None) -> FastAPI:
     cfg = cfg or load_config()
     app = FastAPI(title="Map Coverage", docs_url=None, redoc_url=None)
@@ -43,6 +53,18 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     templates.env.filters["nice_date"] = nice_date
     templates.env.filters["nice_time"] = nice_time
     vault = None if cfg.is_demo else Vault.from_config(cfg)
+
+    def inbox_files() -> list[dict]:
+        if not cfg.inbox_dir.is_dir():
+            return []
+        return [
+            {"name": f.name, "kb": max(1, f.stat().st_size // 1024), "kind": KINDS.get(f.suffix.lower(), "other")}
+            for f in sorted(cfg.inbox_dir.iterdir())
+            if f.is_file()
+        ]
+
+    def sidebar_freshness():
+        return read_freshness(cfg.active_db, cfg.freshness_limit_days)
 
     def vault_status():
         try:
@@ -57,10 +79,12 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             request,
             "home.html",
             {
+                "section": "home",
                 "freshness": freshness,
                 "demo": cfg.is_demo,
                 "limit_days": cfg.freshness_limit_days,
                 "vault": vault_status(),
+                "inbox_count": 0 if cfg.is_demo else len(inbox_files()),
             },
         )
 
@@ -71,7 +95,15 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return templates.TemplateResponse(
             request,
             "vault.html",
-            {"demo": cfg.is_demo, "vault": status, "message": message, "error": error, "vault_account": VAULT_ACCOUNT},
+            {
+                "section": "vault",
+                "freshness": sidebar_freshness(),
+                "demo": cfg.is_demo,
+                "vault": status,
+                "message": message,
+                "error": error,
+                "vault_account": VAULT_ACCOUNT,
+            },
             status_code=400 if error else 200,
         )
 
@@ -106,6 +138,40 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         except VaultError as exc:
             return vault_page(request, error=f"Not opened: {exc}")
         return vault_page(request, message="Opened. This laptop now has the vault's data.")
+
+    def import_page(request: Request, *, check: str | None = None, error: str | None = None):
+        return templates.TemplateResponse(
+            request,
+            "import.html",
+            {
+                "section": "import",
+                "freshness": sidebar_freshness(),
+                "demo": cfg.is_demo,
+                "inbox": cfg.inbox_dir,
+                "files": [] if cfg.is_demo else inbox_files(),
+                "check": check,
+                "error": error,
+            },
+        )
+
+    @app.get("/import", response_class=HTMLResponse)
+    def import_get(request: Request):
+        return import_page(request)
+
+    @app.post("/import/open-folder")
+    def import_open_folder():
+        if not cfg.is_demo:
+            cfg.inbox_dir.mkdir(parents=True, exist_ok=True)
+            open_folder(cfg.inbox_dir)
+        return RedirectResponse("/import", status_code=303)
+
+    @app.post("/import/check", response_class=HTMLResponse)
+    def import_check(request: Request):
+        if cfg.is_demo:
+            return import_page(request, error="Demo mode does not read the inbox.")
+        if not inbox_files():
+            return import_page(request, error="The inbox is empty. Open the folder and save the exports there.")
+        return import_page(request, check=inspect_paths([cfg.inbox_dir]))
 
     @app.get("/health")
     def health():

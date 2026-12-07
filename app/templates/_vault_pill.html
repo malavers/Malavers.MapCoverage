@@ -1,0 +1,6 @@
+{% if not vault %}<span class="pill none">Unknown</span>
+{% elif vault.state == "in_sync" %}<span class="pill ok">In step</span>
+{% elif vault.state == "local_changed" %}<span class="pill warn">Changes to save</span>
+{% elif vault.state == "vault_newer" %}<span class="pill info">Newer vault available</span>
+{% elif vault.state == "conflict" %}<span class="pill bad">Both changed</span>
+{% else %}<span class="pill none">Not set up yet</span>{% endif %}
