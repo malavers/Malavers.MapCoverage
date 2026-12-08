@@ -456,7 +456,8 @@ against what the next phase needs and reports a recommendation (open items, sect
 - Meaning of `Count` in the status export (see section 7).
 - Whether the second coordinator's assignments can be detected sooner than the next download.
 - Where the Saturday leader list will come from, if the leader-alignment measure is wanted.
-- How to treat the 20 unmatched publisher names (261 rows): alias, former/other, or ignore.
+- How to treat the unmatched publisher names: alias, former/other, ignore, or "Role, not a person" (decisions log,
+  role titles). The unmatched-names screen is the next build step.
 - Report recipient and send schedule (day of month).
 - Source for past Sunday leaders: a run of weekly schedule exports looks like the source; confirm the layout through
   `inspect` in Phase 1.
