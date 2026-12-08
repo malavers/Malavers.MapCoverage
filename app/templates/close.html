@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Close · Map Coverage{% endblock %}
+{% block heading %}Close Map Coverage?{% endblock %}
+{% block lead %}Closes the Deckhand window and this window, and stops the app.{% endblock %}
+{% block content %}
+<section class="card">
+  <p class="{{ 'bad' if vault.state == 'conflict' else 'warn' }} alert">
+    {% if vault.state == "conflict" %}This laptop has changes, and the vault was saved on the other laptop since.
+      Sort it out on the Vault page before switching laptops.
+    {% else %}This laptop has changes that are not in the vault. Save them before you switch laptops.{% endif %}
+  </p>
+  <div class="buttons">
+    {% if vault.state == "local_changed" %}<a class="button" href="/vault?then=close">Save to vault, then close</a>
+    {% else %}<a class="button" href="/vault">Go to Vault</a>{% endif %}
+    <form class="inline" method="post" action="/close">
+      <input type="hidden" name="anyway" value="true">
+      <button class="secondary">Close anyway</button>
+    </form>
+    <a class="button secondary" href="/">Cancel</a>
+  </div>
+</section>
+{% endblock %}

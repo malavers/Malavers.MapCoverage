@@ -60,3 +60,14 @@ def open_in_profile(url: str, folder: str, *, edge: Path | None = None, launch=s
     if not url.startswith("https://"):
         raise EdgeError("only https:// addresses are opened.")
     launch([str(edge or find_edge()), f"--profile-directory={folder}", "--new-window", url])  # noqa: S603 - fixed program, checked url
+
+
+def open_app_window(url: str, folder: str | None, *, edge: Path | None = None, launch=subprocess.Popen) -> None:
+    """Open the app (this laptop only) in a new Edge window, in the profile chosen in Settings.
+
+    With no profile chosen yet, Edge uses the profile it last used; Settings asks for one.
+    """
+    if not url.startswith("http://127.0.0.1:"):
+        raise EdgeError("only this laptop's app address is opened.")
+    profile = [f"--profile-directory={folder}"] if folder else []
+    launch([str(edge or find_edge()), *profile, "--new-window", url])  # noqa: S603 - fixed program, checked url

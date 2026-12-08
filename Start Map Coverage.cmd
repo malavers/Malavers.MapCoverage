@@ -10,4 +10,5 @@ echo Getting the latest vault from GitHub...
 git pull --ff-only
 if errorlevel 1 echo Could not pull. Carrying on with what is on this laptop.
 ".venv\Scripts\python.exe" -m app.launch
-pause
+rem Stays open only if something went wrong, so the message can be read. Close in the app ends it cleanly.
+if errorlevel 1 pause

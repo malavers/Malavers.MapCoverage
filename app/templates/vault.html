@@ -49,8 +49,9 @@
             Go ahead anyway. Opening keeps this laptop's data in <code>private\previous\</code>; saving replaces the
             other laptop's work in the vault.</label>
         {% endif %}
+        {% if then_close %}<input type="hidden" name="then_close" value="true">{% endif %}
         <div class="buttons">
-          {% if can_save %}<button formaction="/vault/save">Save to vault</button>{% endif %}
+          {% if can_save %}<button formaction="/vault/save">{{ "Save to vault, then close" if then_close else "Save to vault" }}</button>{% endif %}
           {% if can_open %}<button formaction="/vault/open" class="{{ 'secondary' if can_save }}">Open the vault</button>{% endif %}
         </div>
       </form>

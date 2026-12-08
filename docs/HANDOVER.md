@@ -72,6 +72,12 @@ update this file at each `/end`.
   window and both windows are sized to halves of the screen; Settings has the tick box and app side. Geometry is
   tested, and **Michael confirmed it works** on his real setup. 141 tests pass.
 
+- **8 December: Deckhand-style theme and one-click Close** (decisions log, two rows). Teal top bar replaces the
+  sidebar, using Deckhand's own colours and font weights (captured name-free from its computed styles). **Close**
+  (top bar, right) closes the app's and Deckhand's Edge windows and stops the app, asking first if the vault has
+  unsaved changes. The start shortcut opens the app in its own Edge window in the Settings profile; its console
+  pauses only on errors. **Michael confirmed** Close and the profile work on his setup. 148 tests pass.
+
 ## What's next
 
 1. **Michael** (3 min): **Settings**: choose the Edge profile used for
@@ -89,7 +95,6 @@ update this file at each `/end`.
 5. **Michael** (1 min each): confirm the date the current groups started (`group_reliable_from`, default
    2025-12-07); confirm the business account is a collaborator on the GitHub repo; say whether the map exports come
    from Deckhand too (if another site, its terms need checking and the pick-up needs that host).
-6. **Michael**: decide the theme (see "On hold" above) whenever ready.
 8. **Claude** (Michael's notes, end of 7 December): **reconnect prompts.** If Open Deckhand can't reach a valid
    Deckhand address (site moved, no answer, not https), or can't find or use the saved Edge profile (deleted,
    renamed, other laptop), the app says so plainly and takes him to a screen to fix it: re-point the address, pick

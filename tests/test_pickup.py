@@ -146,6 +146,18 @@ def test_open_in_profile_runs_edge_with_the_profile():
         edge.open_in_profile("file:///C:/x", "Profile 9", edge=Path("msedge.exe"), launch=calls.append)
 
 
+def test_app_window_opens_in_the_settings_profile():
+    calls = []
+    edge.open_app_window("http://127.0.0.1:8000/", "Profile 9", edge=Path("msedge.exe"), launch=calls.append)
+    edge.open_app_window("http://127.0.0.1:8000/", None, edge=Path("msedge.exe"), launch=calls.append)
+    assert calls == [
+        ["msedge.exe", "--profile-directory=Profile 9", "--new-window", "http://127.0.0.1:8000/"],
+        ["msedge.exe", "--new-window", "http://127.0.0.1:8000/"],
+    ]
+    with pytest.raises(edge.EdgeError):
+        edge.open_app_window("https://example.com/", "Profile 9", edge=Path("msedge.exe"), launch=calls.append)
+
+
 # ---- settings -----------------------------------------------------------------------------------------------------
 
 

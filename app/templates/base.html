@@ -9,8 +9,8 @@
 </head>
 <body>
   {% set section = section | default("home") %}
-  <aside class="sidebar">
-    <a class="brand" href="/"><img src="{{ url_for('static', path='icon.png') }}" alt=""><span>Map<br>Coverage</span></a>
+  <header class="topbar">
+    <a class="brand" href="/"><img src="{{ url_for('static', path='icon.png') }}" alt=""><span>Map Coverage</span></a>
     {% if demo %}<span class="badge-demo">Demo data</span>{% endif %}
     <nav class="nav">
       <a href="/" class="{{ 'active' if section == 'home' }}">Home</a>
@@ -19,25 +19,34 @@
         <a href="/vault" class="{{ 'active' if section == 'vault' }}">Vault</a>
         <a href="/settings" class="{{ 'active' if section == 'settings' }}">Settings</a>
       {% endif %}
-      <div class="nav-label">Coming later</div>
-      <span class="later">Quick answers <small>Phase 2</small></span>
-      <span class="later">Groups and week <small>Phase 3</small></span>
-      <span class="later">What to assign <small>Phase 4</small></span>
-      <span class="later">Notes <small>Phase 5</small></span>
-      <span class="later">Monthly report <small>Phase 6</small></span>
+      <details class="later-menu">
+        <summary>Coming later</summary>
+        <div class="menu">
+          <span class="later">Quick answers <small>Phase 2</small></span>
+          <span class="later">Groups and week <small>Phase 3</small></span>
+          <span class="later">What to assign <small>Phase 4</small></span>
+          <span class="later">Notes <small>Phase 5</small></span>
+          <span class="later">Monthly report <small>Phase 6</small></span>
+        </div>
+      </details>
     </nav>
+    <span class="as-of">
+      {% if freshness and freshness.overall %}Data as of {{ freshness.overall | nice_date }}{% else %}No data loaded yet{% endif %}
+    </span>
     {% if not demo %}
       <form class="deckhand" method="post" action="/deckhand/open">
         <input type="hidden" name="back" value="{{ request.url.path }}">
         <button class="deckhand-btn" title="{{ 'Opens ' ~ app_settings.deckhand_url ~ ' in your chosen Edge profile' if deckhand_ready else 'Choose your Edge profile in Settings first' }}">
           Open Deckhand <span aria-hidden="true">↗</span></button>
-        {% if not deckhand_ready %}<small>Choose the Edge profile in Settings first</small>{% endif %}
       </form>
     {% endif %}
-    <div class="sidebar-foot">
-      {% if freshness and freshness.overall %}Data as of {{ freshness.overall | nice_date }}{% else %}No data loaded yet{% endif %}
-    </div>
-  </aside>
+    <form class="close-app" method="post" action="/close">
+      <button class="close-btn" title="Close the Deckhand window and this window, and stop the app">Close <span aria-hidden="true">✕</span></button>
+    </form>
+  </header>
+  {% if not demo and not deckhand_ready %}
+    <p class="bar-note">Open Deckhand: Choose the Edge profile in Settings first (<a href="/settings">open Settings</a>).</p>
+  {% endif %}
   <main class="page">
     <header class="page-head">
       <h1>{% block heading %}Map Coverage{% endblock %}</h1>

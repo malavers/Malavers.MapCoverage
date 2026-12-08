@@ -21,7 +21,7 @@
         <option value="{{ p.folder }}" {{ "selected" if p.folder == app_settings.edge_profile }}>{{ p.label }} ({{ p.folder }})</option>
       {% endfor %}
     </select>
-    <p class="hint">The profile you are signed in to Deckhand with. "Open Deckhand" in the sidebar uses it.</p>
+    <p class="hint">The profile you are signed in to Deckhand with. "Open Deckhand" in the top bar uses it.</p>
 
     <label for="deckhand_url">Deckhand address</label>
     <input id="deckhand_url" name="deckhand_url" type="url" value="{{ app_settings.deckhand_url }}" required>

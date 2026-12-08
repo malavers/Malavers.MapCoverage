@@ -8,6 +8,8 @@ The passphrase is taken from the form, used, and dropped: never logged, stored o
 from __future__ import annotations
 
 import os
+import threading
+import time
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated
@@ -23,7 +25,7 @@ from core.freshness import read_freshness
 from core.ingest.detect import LABELS
 from core.inspector import inspect_paths
 from core.settings import AppSettings, SettingsError, check_url, load_settings, save_settings
-from core.vault import CONFLICT, Vault, VaultError
+from core.vault import CONFLICT, LOCAL_CHANGED, Vault, VaultError
 from core.vault_git import publish_vault
 
 APP_DIR = Path(__file__).resolve().parent
@@ -59,10 +61,33 @@ def arrange_windows(app_side: str) -> None:
     window_layout.arrange_in_background(app_side)
 
 
+def close_windows() -> None:
+    """Close the app's and Deckhand's Edge windows (patched in tests)."""
+    window_layout.close_app_and_deckhand()
+
+
+def shut_down_later(app: FastAPI, delay: float = 1.0) -> None:
+    """After the goodbye page has reached the browser: close both windows, then stop the app (patched in tests).
+
+    app.state.stop is set by app.launch (the start shortcut). Under `uvicorn --reload` it is None and the app keeps
+    running; stop it in its console as usual.
+    """
+
+    def run() -> None:
+        time.sleep(delay)
+        close_windows()
+        time.sleep(0.5)
+        if app.state.stop:
+            app.state.stop()
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) -> FastAPI:
     cfg = cfg or load_config()
     edge_data = edge_user_data or edge.USER_DATA
     app = FastAPI(title="Map Coverage", docs_url=None, redoc_url=None)
+    app.state.stop = None
     app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=APP_DIR / "templates")
     templates.env.filters["nice_date"] = nice_date
@@ -130,7 +155,7 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             },
         )
 
-    def vault_page(request: Request, *, message: str | None = None, error: str | None = None):
+    def vault_page(request: Request, *, message: str | None = None, error: str | None = None, then_close: bool = False):
         status = vault_status()
         if vault is not None and status is None:
             error = error or "The vault file or this laptop's data could not be read."
@@ -143,11 +168,12 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             message=message,
             error=error,
             vault_account=VAULT_ACCOUNT,
+            then_close=then_close,
         )
 
     @app.get("/vault", response_class=HTMLResponse)
-    def vault_get(request: Request):
-        return vault_page(request)
+    def vault_get(request: Request, then: str = ""):
+        return vault_page(request, then_close=then == "close")
 
     @app.post("/vault/save", response_class=HTMLResponse)
     def vault_save(
@@ -155,17 +181,21 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         passphrase: str = Form(""),
         passphrase_again: str = Form(""),
         replace_anyway: bool = Form(False),
+        then_close: bool = Form(False),
     ):
         if vault is None:
             return vault_page(request, error="Demo mode does not use the vault.")
         status = vault.status()
         if not status.vault_exists and passphrase != passphrase_again:
-            return vault_page(request, error="The two passphrases differ. Nothing was saved.")
+            return vault_page(request, error="The two passphrases differ. Nothing was saved.", then_close=then_close)
         try:
             header = vault.save(passphrase, force=replace_anyway and status.state == CONFLICT)
         except VaultError as exc:
-            return vault_page(request, error=f"Not saved: {exc}")
-        return vault_page(request, message=publish_vault(vault.vault_file, header.saved_at).message)
+            return vault_page(request, error=f"Not saved: {exc}", then_close=then_close)
+        message = publish_vault(vault.vault_file, header.saved_at).message
+        if then_close:
+            return closing(request, message)
+        return vault_page(request, message=message)
 
     @app.post("/vault/open", response_class=HTMLResponse)
     def vault_open(request: Request, passphrase: str = Form(""), replace_anyway: bool = Form(False)):
@@ -293,6 +323,19 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         if not inbox_files():
             return import_page(request, error="The inbox is empty. Open the folder and save the exports there.")
         return import_page(request, check=inspect_paths([cfg.inbox_dir]))
+
+    # ---- close: both Edge windows and the app, one click (decisions log) -------------------------------------------
+
+    def closing(request: Request, message: str | None = None):
+        shut_down_later(app)
+        return templates.TemplateResponse(request, "closed.html", {"message": message})
+
+    @app.post("/close", response_class=HTMLResponse)
+    def close(request: Request, anyway: bool = Form(False)):
+        status = vault_status()
+        if not anyway and status and status.state in (LOCAL_CHANGED, CONFLICT):
+            return page(request, "close.html", "", vault=status)
+        return closing(request)
 
     @app.get("/health")
     def health():

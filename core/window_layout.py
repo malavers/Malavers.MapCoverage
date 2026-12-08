@@ -136,3 +136,19 @@ def arrange(app_side: str = "left", timeout: float = 12.0, poll: float = 0.4) ->
 
 def arrange_in_background(app_side: str = "left") -> None:
     threading.Thread(target=arrange, args=(app_side,), daemon=True).start()
+
+
+def windows_to_close(windows: list[tuple[int, str]]) -> list[int]:
+    """The Edge windows Close shuts: those showing the app or Deckhand. Other Edge windows are left alone."""
+    return [h for h, t in windows if APP_TITLE in t or DECKHAND_TITLE in t]
+
+
+def close_app_and_deckhand() -> int:
+    """Ask the app's and Deckhand's Edge windows to close (as if their X was clicked). Returns how many."""
+    if sys.platform != "win32":
+        return 0
+    _, _, user32, _ = _win32()
+    targets = windows_to_close(_edge_windows())
+    for hwnd in targets:
+        user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+    return len(targets)
