@@ -88,6 +88,19 @@ class ImportPreview:
     def source(self, kind: str) -> SourceChange | None:
         return next((s for s in self.sources if s.kind == kind), None)
 
+    def summary_text(self) -> str:
+        """Counts only, no names or file contents: safe to paste to Claude."""
+        lines = [f"import {'applied' if self.applied else 'preview'}:"]
+        for s in self.sources:
+            counts = ", ".join(f"{k} {v}" for k, v in s.counts.items())
+            facts = ", ".join(f"{k} {v}" for k, v in s.facts.items())
+            lines.append(f"  {s.kind} (as of {s.as_of.isoformat()}, {len(s.files)} file(s)): {counts}; {facts}")
+        lines.append(f"  history problems: {self.history_problems} red, {self.history_assumed} yellow")
+        lines.append(f"  unmatched history names: {self.unmatched_names} ({self.unmatched_rows} rows)")
+        lines.append(f"  pending maps: {self.pending}; new people: {self.new_people}")
+        lines.append(f"  inbox: {len(self.deleted)} imported file(s) deleted, {len(self.cleared)} other(s) to the bin")
+        return "\n".join(lines)
+
 
 @dataclass(frozen=True)
 class InboxFiles:

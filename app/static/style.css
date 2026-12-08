@@ -1,6 +1,19 @@
 /* Map Coverage: calm, professional, readable (brief principle 6). Deckhand-style theme (decisions log, 8 Dec 2026):
    flat teal top bar, white page, light headings, small corners, no shadows. Values taken from Deckhand's own styles. */
 :root {
+  /* Deckhand's map grid, from its computed styles (8 December 2026, name-free). */
+  --dh-font: "Noto Sans", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --dh-text: #222;            /* 14px body, 11.67px for the person column */
+  --dh-divider: #dee2e6;      /* 1px row divider; no stripes, no vertical lines; 8px cell padding; rows about 40px */
+  --dh-link: #0080ab;         /* View link, no underline; also the "in" arrow */
+  --dh-arrow-out: #5bc0de;    /* checked out */
+  --dh-arrow-grey: #bdc0c3;
+  --dh-arrow-red: #d10000;
+  --dh-count-0: #f04124;      /* count badge: pill 20x18px, 12px white text */
+  --dh-count-1: #f99315;
+  --dh-count-2: #edd600;
+  --dh-count-3: #71c31c;
+  --dh-count-4: #43ac6a;      /* 4 and up */
   --ink: #222;
   --muted: #666;
   --faint: #888;
@@ -95,12 +108,14 @@ code, .path { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .step-section p { margin: 0 0 .7rem; color: var(--muted); }
 
 /* ---- tables, lists ------------------------------------------------------------------------------------------- */
-table { width: 100%; border-collapse: collapse; font-size: .93rem; }
-th, td { text-align: left; padding: .5rem .4rem; border-bottom: 1px solid var(--line); }
-tbody tr:nth-child(odd) td { background: rgba(0, 0, 0, .03); }
-tbody tr:hover td { background: rgba(0, 0, 0, .06); }
-tr:last-child td { border-bottom: 0; }
-th { font-weight: 700; color: var(--ink); border-bottom: 2px solid var(--ink); }
+/* Deckhand's grid (Michael chose it, 8 December 2026): white rows, thin divider, no stripes, 8px padding. */
+table { width: 100%; border-collapse: collapse; font-family: var(--dh-font); font-size: 14px; color: var(--dh-text); }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--dh-divider); vertical-align: middle; }
+tbody tr:hover td { background: #f7f9fa; }
+th { font-weight: 700; border-bottom: 2px solid var(--dh-divider); }
+td.map-no { font-weight: 700; text-align: center; }
+td.nowrap { text-align: center; }
+td a { color: var(--dh-link); text-decoration: none; }
 td.num, th.num { text-align: right; white-space: nowrap; }
 tr.stale td:last-child { color: var(--warn); font-weight: 600; }
 .checklist { margin: .3rem 0 0; padding-left: 1.1rem; color: var(--muted); }
@@ -122,7 +137,7 @@ dd { margin: 0; }
 .alert.warn, .warn { background: var(--warn-soft); color: var(--warn); border-color: #f3dcb3; }
 .alert.info { background: var(--accent-soft); color: var(--accent-dark); border-color: #b9dcea; }
 .alert.bad { background: var(--bad-soft); color: var(--bad); border-color: #f5c3bb; }
-p.warn, p.ok { padding: .7rem 1rem; border-radius: var(--radius); border: 1px solid; margin: 0 0 1rem; }
+p.warn, p.ok { padding: .7rem 1rem; border-radius: var(--radius); border-width: 1px; border-style: solid; margin: 0 0 1rem; }
 .ok { background: var(--ok-soft); color: var(--ok); border-color: #c3e3cf; }
 
 /* ---- buttons, forms ------------------------------------------------------------------------------------------ */
@@ -169,8 +184,11 @@ label.check-plain { display: flex; gap: .5rem; align-items: center; font-weight:
 .source.other_site { color: var(--bad); }
 /* history problems: colour by severity, a bar on the row's left edge; the map number never wraps */
 .map-no { white-space: nowrap; font-weight: 600; }
-tr.problem-red td:first-child { box-shadow: inset 4px 0 0 var(--bad); color: var(--bad); }
-tr.problem-yellow td:first-child { box-shadow: inset 4px 0 0 var(--warn); color: var(--warn); }
+table tbody tr.problem-red td { background: var(--bad-soft); }
+table tbody tr.problem-yellow td { background: var(--warn-soft); }
+table tbody tr.problem-red td:first-child { box-shadow: inset 4px 0 0 var(--bad); color: var(--bad); }
+table tbody tr.problem-yellow td:first-child { box-shadow: inset 4px 0 0 var(--warn); color: var(--warn); }
+td.nowrap, th.nowrap { white-space: nowrap; overflow-wrap: normal; }
 .subhead { margin: 1.3rem 0 .4rem; font-size: 1.05rem; font-weight: 400; }
 
 /* ---- narrower windows (side by side) and phones -------------------------------------------------------------- */
@@ -192,3 +210,9 @@ td { overflow-wrap: anywhere; }
   .step-section { grid-template-columns: 1fr; gap: .4rem; }
   .card { padding: 1rem; }
 }
+
+/* after an import */
+.next-steps { padding-left: 1.2rem; }
+.next-steps li { margin: .5rem 0; }
+.next-steps .button { margin-left: .5rem; }
+.build-note { border: 1px dashed var(--dh-divider); background: #fafbfc; margin-top: 1rem; }

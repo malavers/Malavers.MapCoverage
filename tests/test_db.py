@@ -62,3 +62,22 @@ def test_failed_migration_rolls_back(tmp_path: Path):
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "a" in tables and "b" not in tables
     assert [r[0] for r in conn.execute("SELECT version FROM schema_migrations")] == ["0001"]
+
+
+def test_late_columns_are_added_to_a_database_migrated_before_them(tmp_path):
+    import sqlite3
+
+    from core.db import open_coverage
+
+    path = tmp_path / "coverage.db"
+    open_coverage(path).close()
+    conn = sqlite3.connect(path)  # make it look like 0003 was applied before the columns were added to it
+    conn.execute("ALTER TABLE history_problems DROP COLUMN severity")
+    conn.execute("ALTER TABLE assignments DROP COLUMN handover")
+    conn.commit()
+    conn.close()
+    conn = open_coverage(path)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(history_problems)")}
+    cols |= {r[1] for r in conn.execute("PRAGMA table_info(assignments)")}
+    conn.close()
+    assert {"severity", "handover"} <= cols

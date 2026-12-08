@@ -34,6 +34,14 @@ APP_DIR = Path(__file__).resolve().parent
 VAULT_ACCOUNT = "Map Coverage vault"  # the Bitwarden item's username, so the extension can match the form
 
 
+# While the app is being built: the next build step, shown after an import with a name-free summary to paste to
+# Claude. Set to None once the app is finished. Claude updates it as the build moves on.
+BUILD_NOTE: str | None = (
+    "Next build step (Claude): matching unmatched names on the Import screen (alias to a person, former or "
+    "visitor, or ignore). Then: map-name typo cleaning, service day per check-out, Campaigns screen."
+)
+
+
 def nice_date(day: date) -> str:
     """5 Dec 2026"""
     return f"{day.day} {day:%b %Y}"
@@ -94,6 +102,9 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
     templates = Jinja2Templates(directory=APP_DIR / "templates")
     templates.env.filters["nice_date"] = nice_date
     templates.env.filters["nice_time"] = nice_time
+    templates.env.globals["build_note"] = BUILD_NOTE
+    # Stylesheet version in its address, so a browser never keeps an old copy after an update.
+    templates.env.globals["css_version"] = int((APP_DIR / "static" / "style.css").stat().st_mtime)
     vault = None if cfg.is_demo else Vault.from_config(cfg)
 
     def inbox_files() -> list[dict]:

@@ -88,7 +88,7 @@ update this file at each `/end`.
   Campaign evaluation) evaluated them name-free on the real history. Decided: two values for coverage (without and
   with campaigns), per-map campaign reach, maps missed by recent campaigns, campaigns stored as records with three
   shapes (month, weeks, to an event) that the app suggests from the data and Michael confirms; no durations, no people
-  or group figures for past campaigns. Circuit overseer visits are entered in the app. 157 tests pass.
+  or group figures for past campaigns. CO visits are entered in the app. 157 tests pass.
   **Untested:** the second-stream overlap rule and the Home warning on real data (no real import yet). Michael is
   correcting flagged history entries in Deckhand.
 
@@ -130,32 +130,46 @@ update this file at each `/end`.
   not find the app window. Now it returns to the section page. Problem map numbers: plain text, no pill dot, no wrap.
   **Michael to confirm** side by side after Check ticked. 174 tests pass.
 
+- **Problem rows tinted** red or yellow across the row (left bar, no wrap on dates and row numbers); stylesheet
+  address carries a version so browsers never keep an old copy; yellow message border fixed. **Deckhand grid styles
+  captured** (name-free, from computed styles) as `--dh-*` variables in `style.css`. Tables now use the Deckhand grid (Michael chose it);
+  the count-badge and arrow colours wait for the map lists.
+
+- **Preview crashed on Michael's database** ("no column named severity"): migration 0003 had been applied before
+  columns were added to it. `core/db.py` now adds those late columns when missing (`_LATE_COLUMNS`). **Rule: new
+  columns go in a new migration file, never into one that may already be applied.** 175 tests pass.
+
+- **Michael imported real data and saved the first vault** (8 December). **"What next" panel after an import** (mock-up chosen: actions + build
+  note): Save to vault, Home, fix red rows; plus a "While the app is being built" box with `BUILD_NOTE`
+  (`app/main.py`) and a name-free **Copy summary for Claude**. **Claude: update `BUILD_NOTE` whenever the next build
+  step changes; set it to None when the app is finished.** 175 tests pass.
+
 ## What's next
 
-1. **Michael** (15 min): finish correcting the flagged history entries in Deckhand, re-export the map history into
-   the inbox, **Check files**, and paste the "history problems" section. Also confirm the group sizes the check shows
-   match the real groups, and say what the third role tag on the groups page is (it was masked).
-2. **Michael** (10 min): export the weekly schedules for the past 12 months (only one past week is in the inbox so
-   far; they give past Sunday leaders).
-3. **Michael**, once the corrected history is ready: restart the app, put all four exports (and any extra weekly
-   schedules) in the inbox, **Preview import**, check the counts look right, then **Import**. Then **Save to vault**.
-   Paste the preview's counts if anything looks off (they are name-free).
-3a. **Claude**, rest of the import: unmatched names on the Import screen (alias to a person, former/other, ignore;
-   mock-up first), map-name typo cleaning, `service_day` derivation (brief section 5), route make-demo through the
-   real importer. Restart needed after app changes: say so each time.
-4. **Claude**, after the import: campaigns screen (suggestions from the 14-day grouping snapped to a month or whole
-   weeks; confirm, merge, split, rename, delete, add; three shapes), "check the Campaign tick" history problem, two
-   values for coverage, per-map campaign reach, maps missed by recent campaigns. Circuit overseer visits screen.
-   Ask for a mock-up choice before each screen.
-5. **Michael** (2 min): create the Bitwarden item: username `Map Coverage vault`, website `http://127.0.0.1:8000`,
-   a generated passphrase of 12+ characters (needed for the first vault save).
-6. **Michael** (1 min each): confirm the date the current groups started (`group_reliable_from`, default
-   2025-12-07); confirm the business account is a collaborator on the GitHub repo; say whether the map exports come
-   from Deckhand too.
-7. **Claude** (Michael's notes, 7 December): **reconnect prompts** when the Deckhand address or the saved Edge
-   profile no longer works; mock-up choice before building.
-8. **Claude**, at each phase boundary: **re-evaluate whether Python is still the right language** (brief section 14).
-9. **Open, Michael to decide later:** which data may be added or edited in the app beyond circuit overseer visits and
-   campaigns; how to mark weeks with merged groups or all groups combined.
-10. **Michael**, once real data is imported: **Save to vault**; on the other laptop `pip install -e ".[dev]"` (new
-   command `explore-campaigns`), then the start shortcut and Settings there.
+1. **Claude, next session: unmatched names on the Import screen** (alias to a person, former or visitor, ignore).
+   Mock-up choice first. `BUILD_NOTE` in `app/main.py` already names it; update it when the step changes.
+   Include a **"Role, not a person"** choice (decisions log, role titles): the history has the CO's role title as a
+   publisher, which made the leak check stop a commit on 8 December. Role entries are skipped by the leak check and
+   their check-outs marked as CO visit work. **Docs write "CO", never the full title.**
+2. **Claude, later: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
+   make-demo through the real importer.
+3. **Claude, later: Campaigns screen** (suggestions from the 14-day grouping snapped to a month or whole weeks;
+   confirm, merge, split, rename, delete, add; three shapes), "check the Campaign tick" history problem, two values
+   for coverage, per-map campaign reach, maps missed by recent campaigns, CO visits screen; then the
+   first coverage numbers (leave out `needs_review` rows; join handovers into one working). Mock-up before each screen.
+4. **Michael, next session or later** (10 min): export the weekly schedules for the past 12 months (past Sunday
+   leaders), then import them (several at once is fine).
+5. **Michael, later**: set up the other laptop: `pip install -e ".[dev]"`, start shortcut (the vault restores the
+   data with the Bitwarden passphrase), then Settings (Edge profile, Deckhand address).
+6. **Michael, later** (1 min): the date the current groups started (`group_reliable_from`, now 2025-12-07).
+7. **Follow-up, unsure (Michael):** what the masked third role tag on the groups page is. Not needed by the import
+   (tags are ignored); ask again if a screen needs it.
+8. **Claude** (Michael's notes, 7 December): **reconnect prompts** when the Deckhand address or the saved Edge profile
+   no longer works; mock-up choice before building.
+9. **Claude**, at each phase boundary: **re-evaluate whether Python is still the right language** (brief section 14).
+10. **Open, Michael to decide later:** which data may be added or edited in the app beyond CO visits
+   and campaigns; how to mark weeks with merged groups or all groups combined; whether the map exports come from
+   Deckhand too.
+
+Done this session and confirmed by Michael: side by side (laptop screen and after Check ticked), red history rows
+fixed in Deckhand, real data imported, first vault saved.

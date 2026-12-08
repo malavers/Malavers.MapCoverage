@@ -140,13 +140,13 @@
       {% if yellow %}<p class="warn">{{ yellow | length }} yellow: used, with the assumption shown. Fixing them is
          optional.</p>{% endif %}
       <table class="problems">
-        <thead><tr><th>Map</th><th>Name</th><th>Check-out</th><th>Check-in</th><th>Row</th><th>What to fix</th></tr></thead>
+        <thead><tr><th>Map</th><th>Name</th><th class="nowrap">Check-out</th><th class="nowrap">Check-in</th><th>Row</th><th>What to fix</th></tr></thead>
         <tbody>
         {% for p in problems | sort(attribute="severity") %}
           <tr class="problem-{{ p.severity }}"><td class="map-no">{{ p.map_number }}</td><td>{{ p.map_name }}</td>
-              <td>{{ p.check_out | nice_date if p.check_out else "blank" }}</td>
-              <td>{{ p.check_in | nice_date if p.check_in else "blank" }}</td>
-              <td>{{ p.row_no }}</td><td>{{ p.fix }}</td></tr>
+              <td class="nowrap">{{ p.check_out | nice_date if p.check_out else "blank" }}</td>
+              <td class="nowrap">{{ p.check_in | nice_date if p.check_in else "blank" }}</td>
+              <td class="nowrap">{{ p.row_no }}</td><td>{{ p.fix }}</td></tr>
         {% endfor %}
         </tbody>
       </table>
@@ -201,6 +201,32 @@
       {% if preview.applied %}
         <p class="ok">Imported. {% if preview.deleted %}Deleted from the inbox: {{ preview.deleted | join(", ") }}.{% endif %}
           {% if preview.cleared %}Also sent to the Recycle Bin (not used): {{ preview.cleared | join(", ") }}.{% endif %}</p>
+        <h4 class="subhead">What next</h4>
+        <ol class="next-steps">
+          <li><strong>Save to vault.</strong> The data changed; the vault carries it to the other laptop.
+            <a class="button" href="/vault">Save to vault</a></li>
+          <li><strong>Look over the data.</strong> Home shows what each source is as of, and any warnings.
+            <a class="button secondary" href="/">Home</a></li>
+          {% if preview.history_problems %}
+          <li><strong>Fix the {{ preview.history_problems }} red row{{ "" if preview.history_problems == 1 else "s" }} in Deckhand</strong>
+            (Check ticked lists them before an import), re-export the map history and import again.</li>
+          {% endif %}
+        </ol>
+        {% if build_note %}
+        <div class="card build-note">
+          <strong>While the app is being built</strong>
+          <p>{{ build_note }}</p>
+          <pre class="check" id="import-summary">{{ preview.summary_text() }}</pre>
+          <div class="buttons"><button type="button" class="secondary" id="copy-summary">Copy summary for Claude</button>
+            <span class="muted">Counts only, no names.</span></div>
+          <script>
+            document.getElementById("copy-summary").addEventListener("click", async (e) => {
+              await navigator.clipboard.writeText(document.getElementById("import-summary").textContent);
+              e.target.textContent = "Copied";
+            });
+          </script>
+        </div>
+        {% endif %}
       {% else %}
         <p>The files used are deleted after the import; anything else in the inbox goes to the Recycle Bin.</p>
         <form method="post"><input type="hidden" name="fingerprint" value="{{ fingerprint }}">

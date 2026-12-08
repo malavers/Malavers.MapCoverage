@@ -12,6 +12,22 @@ COVERAGE_MIGRATIONS = PROJECT_ROOT / "db" / "migrations"
 _MIGRATION_FILE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 
+# Columns added to migration 0003 after some databases had already applied it (8 December 2026). Migrations never
+# re-run, so these are added here when missing. New columns go in a new migration file, never into an applied one.
+_LATE_COLUMNS = [
+    ("assignments", "handover", "INTEGER NOT NULL DEFAULT 0 CHECK (handover IN (0, 1))"),
+    ("history_problems", "severity", "TEXT NOT NULL DEFAULT 'red' CHECK (severity IN ('red', 'yellow'))"),
+]
+
+
+def _add_late_columns(conn: sqlite3.Connection) -> None:
+    for table, column, ddl in _LATE_COLUMNS:
+        columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if columns and column not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            conn.commit()
+
+
 class BoundaryError(RuntimeError):
     """A database path breaks the two-file split (brief 2a)."""
 
@@ -61,6 +77,7 @@ def open_coverage(path: Path, identity_dir: Path | None = None) -> sqlite3.Conne
             raise BoundaryError("coverage.db must not be inside the identity folder.")
     conn = connect(path)
     migrate(conn, COVERAGE_MIGRATIONS)
+    _add_late_columns(conn)
     return conn
 
 

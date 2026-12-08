@@ -334,4 +334,6 @@ def test_import_preview_then_apply_deletes_the_files(cfg, monkeypatch):
     done = client.post("/import/apply", data={"fingerprint": fingerprint, "use": use})
     assert "Imported." in done.text and "Deleted from the inbox" in done.text
     assert "Also sent to the Recycle Bin (not used): notes.txt" in done.text
+    assert "What next" in done.text and 'href="/vault"' in done.text and "Copy summary for Claude" in done.text
+    assert "import applied:" in done.text and "unmatched history names" in done.text
     assert [b.name for b in binned] == ["notes.txt"]  # the unused file; the imported ones were deleted
