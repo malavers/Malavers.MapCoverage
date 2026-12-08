@@ -21,8 +21,8 @@
 
 <div class="stack">
   {% if freshness.history_problems %}
-  <p class="warn">The map history has {{ freshness.history_problems }} problem{{ "s" if freshness.history_problems != 1 }}
-     (wrong or missing dates, duplicates), so numbers built on it may be off. Fix them in Deckhand and re-export the
+  <p class="warn">The map history has {{ freshness.history_problems }} red problem{{ "s" if freshness.history_problems != 1 }}
+     (wrong or missing dates): those rows are left out of the numbers until fixed. Fix them in Deckhand and re-export the
      map history; <a href="/import">Import</a> lists each one.</p>
   {% endif %}
   {% if not demo and not freshness.db_exists %}

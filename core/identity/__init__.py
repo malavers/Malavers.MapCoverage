@@ -112,6 +112,22 @@ class IdentityStore:
                 (norm, name, seen_on.isoformat(), rows),
             )
 
+    def set_unmatched(self, name: str, seen_on: date, rows: int) -> None:
+        """Like record_unmatched, but the row count is replaced: a history import is a full snapshot."""
+        norm = normalise_name(name)
+        if not norm:
+            return
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO import_unmatched (name_norm, name_text, first_seen, row_count) VALUES (?, ?, ?, ?)
+                ON CONFLICT (name_norm) DO UPDATE SET
+                    row_count  = excluded.row_count,
+                    first_seen = min(first_seen, excluded.first_seen)
+                """,
+                (norm, name, seen_on.isoformat(), rows),
+            )
+
     def unmatched_count(self) -> int:
         """Name-free count, safe for inspect output."""
         return self._conn.execute("SELECT count(*) FROM import_unmatched WHERE resolution IS NULL").fetchone()[0]

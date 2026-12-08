@@ -101,9 +101,12 @@ def _free_name(target_dir: Path, name: str) -> Path:
     return target
 
 
-def move_to_inbox(folder: Path, names: list[str], inbox: Path, allowed_host: str) -> list[str]:
+def move_to_inbox(
+    folder: Path, names: list[str], inbox: Path, allowed_host: str, replace: set[str] | frozenset = frozenset()
+) -> list[str]:
     """Move the named files (and a saved page's _files folder) into the inbox. Only names that a fresh scan still
-    recognises, and that are not from another site, are moved. Returns the names moved."""
+    recognises, and that are not from another site, are moved. A name already in the inbox is replaced when it is in
+    `replace`, otherwise the incoming file gets a number ("name (2).xlsx"). Returns the names moved."""
     allowed = {f.name: f for f in scan(folder, allowed_host) if f.status != OTHER_SITE}
     inbox.mkdir(parents=True, exist_ok=True)
     moved = []
@@ -111,9 +114,135 @@ def move_to_inbox(folder: Path, names: list[str], inbox: Path, allowed_host: str
         item = allowed.get(name)
         if item is None:
             continue
-        shutil.move(str(item.path), str(_free_name(inbox, item.name)))
         companion = item.path.with_name(item.path.stem + "_files")
-        if item.kind == "groups" and companion.is_dir():
-            shutil.move(str(companion), str(_free_name(inbox, companion.name)))
+        has_companion = item.kind == "groups" and companion.is_dir()
+        if name in replace and (inbox / name).is_file():
+            (inbox / name).unlink()
+            if has_companion and (inbox / companion.name).is_dir():
+                shutil.rmtree(inbox / companion.name)
+        target = _free_name(inbox, item.name)
+        shutil.move(str(item.path), str(target))
+        if has_companion:
+            shutil.move(str(companion), str(_free_name(inbox, target.stem + "_files")))
         moved.append(name)
     return moved
+
+
+@dataclass(frozen=True)
+class Clash:
+    name: str
+    inbox_modified: datetime
+    incoming_modified: datetime
+
+    @property
+    def incoming_newer(self) -> bool:
+        return self.incoming_modified > self.inbox_modified
+
+
+@dataclass(frozen=True)
+class MovePlan:
+    moves: list[str]
+    clashes: list[Clash]
+    rest: list[str]  # other exports from the site in Downloads: sent to the Recycle Bin with the move
+
+    @property
+    def needs_confirming(self) -> bool:
+        return bool(self.clashes or self.rest)
+
+
+def plan_move(folder: Path, names: list[str], inbox: Path, allowed_host: str) -> MovePlan:
+    """What "Move ticked, delete the rest" will do, before it does it."""
+    found = [f for f in scan(folder, allowed_host) if f.status != OTHER_SITE]
+    moves = [f for f in found if f.name in set(names)]
+    clashes = [
+        Clash(f.name, datetime.fromtimestamp((inbox / f.name).stat().st_mtime), f.modified)
+        for f in moves
+        if (inbox / f.name).is_file()
+    ]
+    rest = [f.name for f in found if f.name not in set(names)]
+    return MovePlan([f.name for f in moves], clashes, rest)
+
+
+def list_inbox(inbox: Path) -> list[Found]:
+    """Files in the inbox, newest first. Exports are READY; anything else has kind None and status "not_export"."""
+    if not inbox.is_dir():
+        return []
+    rows = []
+    for path in inbox.iterdir():
+        if path.is_file():
+            kind = detect_kind(path)
+            modified = datetime.fromtimestamp(path.stat().st_mtime)
+            rows.append(Found(path, kind or "", READY if kind else "not_export", modified))
+    return sorted(rows, key=lambda f: f.modified, reverse=True)
+
+
+def clear_inbox(inbox: Path, names: list[str] | None = None, recycle=None) -> list[str]:
+    """Send the named inbox files (all of them when names is None, folders too) to the Recycle Bin."""
+    recycle = recycle or _recycle
+    if not inbox.is_dir():
+        return []
+    items = [p for p in inbox.iterdir() if names is None or p.name in set(names)]
+    if names is not None:  # a saved page's _files folder goes with its page
+        items += [inbox / (Path(n).stem + "_files") for n in names if (inbox / (Path(n).stem + "_files")).is_dir()]
+    if items:
+        recycle(items)
+    return sorted(p.name for p in items)
+
+
+def preticked(found: list[Found]) -> set[str]:
+    """Names ticked by default: the newest ready file of each kind, and every ready weekly schedule (one per week)."""
+    ticked, seen = set(), set()
+    for f in found:  # newest first
+        if f.status != READY:
+            continue
+        if f.kind == "schedule" or f.kind not in seen:
+            ticked.add(f.name)
+        seen.add(f.kind)
+    return ticked
+
+
+def older(found: list[Found]) -> set[str]:
+    """Names with a newer file of the same kind listed (weekly schedules excepted)."""
+    out, seen = set(), set()
+    for f in found:
+        if f.kind != "schedule" and f.kind in seen:
+            out.add(f.name)
+        seen.add(f.kind)
+    return out
+
+
+def _recycle(paths: list[Path]) -> None:
+    """Send to the Recycle Bin (Windows), so a slip can be undone."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
+                    ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]  # fmt: skip
+
+    files = "".join(str(p.resolve()) + "\0" for p in paths) + "\0"
+    op = SHFILEOPSTRUCTW(
+        None, 3, files, None, 0x0040 | 0x0010 | 0x0400 | 0x0004
+    )  # DELETE; UNDO|NOCONFIRM|NOERRORUI|SILENT
+    if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) != 0:
+        raise OSError("the files could not be sent to the Recycle Bin")
+
+
+def delete_found(folder: Path, names: list[str], allowed_host: str, recycle=None) -> list[str]:
+    """Send the named exports (and a saved page's _files folder) to the Recycle Bin. Like the move, only names a
+    fresh scan still recognises are touched, and never files from another site. Returns the names deleted."""
+    allowed = {f.name: f for f in scan(folder, allowed_host) if f.status != OTHER_SITE}
+    targets, done = [], []
+    for name in names:
+        item = allowed.get(name)
+        if item is None:
+            continue
+        targets.append(item.path)
+        companion = item.path.with_name(item.path.stem + "_files")
+        if item.kind == "groups" and companion.is_dir():
+            targets.append(companion)
+        done.append(name)
+    if targets:
+        (recycle or _recycle)(targets)
+    return done

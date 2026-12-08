@@ -156,17 +156,20 @@ def test_import_screen_lists_and_checks_the_inbox(cfg, monkeypatch):
     monkeypatch.setattr("app.main.open_folder", opened.append)
     client = TestClient(create_app(cfg))
     assert "Nothing waiting" in client.get("/import").text
-    assert client.post("/import/check").status_code == 200  # empty inbox: a message, not a crash
+    assert client.post("/import/check").status_code == 200  # nothing ticked: a message, not a crash
 
     client.post("/import/open-folder")
     assert opened == [cfg.inbox_dir] and cfg.inbox_dir.is_dir()  # created if missing
 
     write_all(build_world(), cfg.inbox_dir)
     page = client.get("/import").text
-    assert "Waiting (4 files)" in page and "Maps_Export.xlsx" in page
-    page = client.post("/import/check").text
+    assert "Inbox (4 files)" in page and "Maps_Export.xlsx" in page
+    names = [f.name for f in cfg.inbox_dir.iterdir()]
+    page = client.post("/import/check", data={"use": names}).text
     assert "looks like: history" in page and "Name-A" in page and 'id="copy"' in page
-    assert "The map history has 4 problems" in page and "Check-in is before check-out" in page  # planted faults
+    assert (
+        "3 red: not used" in page and "1 yellow: used" in page and "Check-in is before check-out" in page
+    )  # planted faults
     for name in CANARY_NAMES:
         assert name not in page
 
@@ -223,9 +226,12 @@ def test_settings_choose_profile_then_open_deckhand(cfg, edge_setup, monkeypatch
     assert arranged == []  # the tick box was not sent with the form above, so side by side is off
     reply = client.post("/deckhand/open", data={"back": "https://evil.example/"}, follow_redirects=False)
     assert reply.headers["location"] == "/import"  # only paths inside the app
+    for after_form, page in [("/import/check", "/import"), ("/vault/save", "/vault"), ("/", "/")]:
+        reply = client.post("/deckhand/open", data={"back": after_form}, follow_redirects=False)
+        assert reply.headers["location"] == page  # never a form-only address (405 page, no window title)
 
 
-def test_import_picks_up_from_the_profile_downloads(cfg, edge_setup):
+def test_import_picks_up_from_the_profile_downloads(cfg, edge_setup, monkeypatch):
     from pathlib import Path as P
 
     from core.demo.exports import write_all
@@ -242,10 +248,43 @@ def test_import_picks_up_from_the_profile_downloads(cfg, edge_setup):
 
     page = client.get("/import").text
     assert "Map-History.xlsx" in page and "Source unknown: tick to move" in page  # schedule and groups have no note
+    binned: list = []
+    monkeypatch.setattr("core.pickup._recycle", binned.extend)
     page = client.post("/import/pickup", data={"names": ["Map-History.xlsx", "Maps_Export.xlsx"]}).text
-    assert "Moved 2 files to the inbox." in page and "Waiting (2 files)" in page
+    assert "Before moving" in page and "Send the other 2 Deckhand exports" in page  # asks before binning the rest
+    assert not (cfg.inbox_dir / "Map-History.xlsx").exists()
+    rest = ["Weekly_Schedule.xlsx", "Groups.html"]
+    page = client.post(
+        "/import/pickup/confirm", data={"names": ["Map-History.xlsx", "Maps_Export.xlsx"], "binned": rest}
+    ).text
+    assert "Moved 2 files to the inbox. Sent 2 others to the Recycle Bin." in page and "Inbox (2 files)" in page
     assert (cfg.inbox_dir / "Map-History.xlsx").exists() and not files["history"].exists()
+    assert sorted(b.name for b in binned) == sorted(rest)
     assert client.post("/import/pickup", data={}).status_code == 200
+
+
+def test_move_clash_replaces_or_keeps_both(cfg, edge_setup, monkeypatch):
+    import os
+
+    from core.demo.exports import write_status
+    from core.demo.world import build_world
+
+    base, downloads = edge_setup
+    client = TestClient(create_app(cfg, edge_user_data=base))
+    client.post("/settings", data={"edge_profile": "Profile 9", "deckhand_url": "https://deckhand.org.au/"})
+    monkeypatch.setattr("core.pickup._recycle", lambda paths: None)
+    cfg.inbox_dir.mkdir(parents=True)
+    old = write_status(build_world(), cfg.inbox_dir)
+    os.utime(old, (1e9, 1e9))
+    write_status(build_world(), downloads)
+    page = client.post("/import/pickup", data={"names": ["Maps_Export.xlsx"]}).text
+    assert "is already in the inbox" in page and 'name="replace" value="Maps_Export.xlsx" checked' in page
+    client.post("/import/pickup/confirm", data={"names": ["Maps_Export.xlsx"], "replace": ["Maps_Export.xlsx"]})
+    assert [f.name for f in cfg.inbox_dir.iterdir()] == ["Maps_Export.xlsx"] and old.stat().st_mtime > 1e9
+
+    write_status(build_world(), downloads)
+    client.post("/import/pickup/confirm", data={"names": ["Maps_Export.xlsx"]})  # replace unticked: keep both
+    assert sorted(f.name for f in cfg.inbox_dir.iterdir()) == ["Maps_Export (2).xlsx", "Maps_Export.xlsx"]
 
 
 def test_side_by_side_setting_arranges_windows(cfg, edge_setup, monkeypatch):
@@ -266,3 +305,33 @@ def test_side_by_side_setting_arranges_windows(cfg, edge_setup, monkeypatch):
     assert 'value="right" checked' in page
     client.post("/deckhand/open", data={"back": "/import"})
     assert arranged == ["right"]
+
+
+def test_import_preview_then_apply_deletes_the_files(cfg, monkeypatch):
+    import re
+
+    from core.demo.exports import write_all
+    from core.demo.world import build_world
+
+    write_all(build_world(), cfg.inbox_dir)
+    (cfg.inbox_dir / "notes.txt").write_text("not an export")
+    binned: list = []
+    monkeypatch.setattr("core.pickup._recycle", binned.extend)
+    use = [f.name for f in cfg.inbox_dir.iterdir() if f.suffix != ".txt"]
+    client = TestClient(create_app(cfg))
+    assert re.search(r'value="notes.txt"\s+aria-label', client.get("/import").text)  # listed, not ticked
+    page = client.post("/import/preview", data={"use": use})
+    assert page.status_code == 200
+    assert "Map history" in page.text and "Saturday groups" in page.text and "30 joined" in page.text
+    assert "1 map pending" in page.text
+    assert all(s.data_as_of is None for s in read_freshness(cfg.coverage_db, 30).sources)  # preview wrote nothing
+    fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', page.text).group(1)
+
+    stale = client.post("/import/apply", data={"fingerprint": "different", "use": use})
+    assert "files changed since the preview" in stale.text
+    assert len(list(cfg.inbox_dir.iterdir())) == 5
+
+    done = client.post("/import/apply", data={"fingerprint": fingerprint, "use": use})
+    assert "Imported." in done.text and "Deleted from the inbox" in done.text
+    assert "Also sent to the Recycle Bin (not used): notes.txt" in done.text
+    assert [b.name for b in binned] == ["notes.txt"]  # the unused file; the imported ones were deleted

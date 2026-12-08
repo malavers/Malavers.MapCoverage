@@ -3,7 +3,7 @@
 from datetime import date
 
 from core.ingest.history import HistoryRow
-from core.ingest.history_checks import find_problems
+from core.ingest.history_checks import find_handovers, find_problems
 from core.ingest.status import StatusExport, StatusRow
 
 
@@ -63,3 +63,42 @@ def test_campaign_lending_during_a_regular_check_out_is_not_an_overlap():
     assert find_problems(rows, status()) == []
     rows.append(row(73, "03", date(2024, 3, 15), date(2024, 3, 25), campaign=True))  # campaign clashes with campaign
     assert kinds(find_problems(rows, status())) == [("overlap", 72)]
+
+
+def test_handover_is_same_day_swap_to_someone_else():
+    d = date(2026, 3, 10)
+    rows = [
+        row(3, "05", date(2026, 3, 1), d, who="Pat Example"),
+        row(4, "05", d, date(2026, 3, 20), who="Sam Sample"),  # handed over mid-way: not a return
+        row(5, "06", date(2026, 3, 1), d, who="Pat Example"),
+        row(6, "06", d, None, who="pat  example"),  # same person (spelling aside): a return and re-check-out
+        row(7, "07", date(2026, 3, 1), d, who="Pat Example"),
+        row(8, "07", d, None, who="Sam Sample", campaign=True),  # regular to campaign: never a handover
+        row(9, "08", date(2026, 3, 1), d, who="Pat Example", campaign=True),
+        row(10, "08", d, None, who="Sam Sample"),  # campaign to regular: never a handover
+        row(11, "09", date(2026, 3, 1), d, who="Pat Example", campaign=True),
+        row(12, "09", d, None, who="Sam Sample", campaign=True),  # campaign to campaign: a handover
+    ]
+    assert set(find_handovers(rows)) == {3, 11}
+    assert find_problems(rows, status()) == []  # a corrected handover is not a problem
+
+
+def test_overlap_by_another_person_suggests_the_handover_fix():
+    rows = [
+        row(3, "05", date(2026, 3, 1), date(2026, 3, 15), who="Pat Example"),
+        row(4, "05", date(2026, 3, 10), None, who="Sam Sample"),
+    ]
+    (problem,) = find_problems(rows, status())
+    assert problem.kind == "overlap" and problem.person_changed and problem.severity == "yellow"
+    assert find_handovers(rows) == {3: date(2026, 3, 10)}  # used as a handover on the next check-out date
+    assert "Used as a handover" in problem.fix and "Pat" not in problem.fix and "Sam" not in problem.fix
+
+
+def test_overlap_by_the_same_person_is_red():
+    rows = [
+        row(3, "05", date(2026, 3, 1), date(2026, 3, 15)),
+        row(4, "05", date(2026, 3, 10), None),
+    ]
+    (problem,) = find_problems(rows, status())
+    assert problem.severity == "red" and "Not used until" in problem.fix
+    assert find_handovers(rows) == {}

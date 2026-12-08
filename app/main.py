@@ -24,6 +24,7 @@ from core.config import Config, load_config
 from core.freshness import read_freshness
 from core.ingest.detect import LABELS
 from core.ingest.history_checks import folder_problems
+from core.ingest.pipeline import apply_import, find_exports, inbox_fingerprint, preview_import
 from core.inspector import inspect_paths
 from core.settings import AppSettings, SettingsError, check_url, load_settings, save_settings
 from core.vault import CONFLICT, LOCAL_CHANGED, Vault, VaultError
@@ -215,16 +216,25 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         problems: list | None = None,
         error: str | None = None,
         message: str | None = None,
+        preview=None,
+        fingerprint: str | None = None,
+        use: list[str] | None = None,
+        move_plan=None,
     ):
         settings = app_settings()
         folder, folder_source = downloads_dir(settings)
         found = [] if cfg.is_demo else pickup.scan(folder, settings.deckhand_host)
+        inbox_rows = [] if cfg.is_demo else pickup.list_inbox(cfg.inbox_dir)
         return page(
             request,
             "import.html",
             "import",
             inbox=cfg.inbox_dir,
-            files=[] if cfg.is_demo else inbox_files(),
+            files=inbox_rows,
+            inbox_ticked=set(use) if use is not None else pickup.preticked(inbox_rows),
+            inbox_older=pickup.older([f for f in inbox_rows if f.kind]),
+            use=use or [],
+            move_plan=move_plan,
             check=check,
             problems=problems,
             error=error,
@@ -234,9 +244,13 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             downloads_exists=folder.is_dir(),
             downloads_synced=pickup.is_synced(folder),
             found=found,
+            ticked=pickup.preticked(found),
+            older=pickup.older(found),
             labels=LABELS,
             host=settings.deckhand_host,
             max_age=pickup.MAX_AGE_DAYS,
+            preview=preview,
+            fingerprint=fingerprint,
         )
 
     @app.post("/import/pickup", response_class=HTMLResponse)
@@ -245,10 +259,51 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             return import_page(request, error="Demo mode does not read the inbox.")
         settings = app_settings()
         folder, _ = downloads_dir(settings)
-        moved = pickup.move_to_inbox(folder, names or [], cfg.inbox_dir, settings.deckhand_host)
-        if not moved:
+        plan = pickup.plan_move(folder, names or [], cfg.inbox_dir, settings.deckhand_host)
+        if not plan.moves:
             return import_page(request, error="Nothing was moved. Tick the files to move.")
-        return import_page(request, message=f"Moved {len(moved)} file{'' if len(moved) == 1 else 's'} to the inbox.")
+        if plan.needs_confirming:
+            return import_page(request, move_plan=plan)
+        return finish_move(request, plan.moves, set(), [])
+
+    def finish_move(request: Request, names: list[str], replace: set[str], binned: list[str]):
+        settings = app_settings()
+        folder, _ = downloads_dir(settings)
+        moved = pickup.move_to_inbox(folder, names, cfg.inbox_dir, settings.deckhand_host, replace)
+        try:
+            deleted = pickup.delete_found(folder, binned, settings.deckhand_host)
+        except OSError:
+            return import_page(request, error="Moved, but the rest could not be sent to the Recycle Bin.")
+        text = f"Moved {len(moved)} file{'' if len(moved) == 1 else 's'} to the inbox."
+        if deleted:
+            text += f" Sent {len(deleted)} other{'' if len(deleted) == 1 else 's'} to the Recycle Bin."
+        return import_page(request, message=text)
+
+    @app.post("/import/pickup/confirm", response_class=HTMLResponse)
+    def import_pickup_confirm(
+        request: Request,
+        names: Annotated[list[str] | None, Form()] = None,
+        replace: Annotated[list[str] | None, Form()] = None,
+        binned: Annotated[list[str] | None, Form()] = None,
+    ):
+        if cfg.is_demo:
+            return import_page(request, error="Demo mode does not read the inbox.")
+        return finish_move(request, names or [], set(replace or []), binned or [])
+
+    @app.post("/import/delete-found", response_class=HTMLResponse)
+    def import_delete_found(request: Request, names: Annotated[list[str] | None, Form()] = None):
+        if cfg.is_demo:
+            return import_page(request, error="Demo mode does not read the downloads folder.")
+        settings = app_settings()
+        folder, _ = downloads_dir(settings)
+        try:
+            deleted = pickup.delete_found(folder, names or [], settings.deckhand_host)
+        except OSError as exc:
+            return import_page(request, error=f"Nothing was deleted: {exc}.")
+        if not deleted:
+            return import_page(request, error="Nothing was deleted. Tick the files to delete.")
+        n = len(deleted)
+        return import_page(request, message=f"Sent {n} file{'' if n == 1 else 's'} to the Recycle Bin.")
 
     # ---- settings and Deckhand ----------------------------------------------------------------------------------
 
@@ -301,7 +356,11 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
     @app.post("/deckhand/open")
     def deckhand_open(back: str = Form("/import")):
         settings = app_settings()
-        target = back if back.startswith("/") and not back.startswith("//") else "/import"
+        # Only back to a page that opens with a plain visit: after a form (e.g. /import/check) that is its section
+        # (/import). A form-only address shows an error page, which also hides the app's window title from the layout.
+        pages = {r.path for r in app.routes if "GET" in getattr(r, "methods", set())}
+        section = "/" + back.lstrip("/").split("/")[0]
+        target = back if back in pages else section if section in pages else "/import"
         if cfg.is_demo or not settings.edge_profile:
             return RedirectResponse("/settings", status_code=303)
         try:
@@ -324,12 +383,71 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         return RedirectResponse("/import", status_code=303)
 
     @app.post("/import/check", response_class=HTMLResponse)
-    def import_check(request: Request):
+    def import_check(request: Request, use: Annotated[list[str] | None, Form()] = None):
         if cfg.is_demo:
             return import_page(request, error="Demo mode does not read the inbox.")
-        if not inbox_files():
-            return import_page(request, error="The inbox is empty. Open the folder and save the exports there.")
-        return import_page(request, check=inspect_paths([cfg.inbox_dir]), problems=folder_problems(cfg.inbox_dir))
+        paths = [cfg.inbox_dir / n for n in use or [] if (cfg.inbox_dir / n).is_file()]
+        if not paths:
+            return import_page(request, use=[], error="Tick the files to check.")
+        return import_page(request, use=use, check=inspect_paths(paths), problems=folder_problems(cfg.inbox_dir, use))
+
+    @app.post("/import/inbox-delete", response_class=HTMLResponse)
+    def import_inbox_delete(request: Request, use: Annotated[list[str] | None, Form()] = None):
+        if cfg.is_demo:
+            return import_page(request, error="Demo mode does not read the inbox.")
+        if not use:
+            return import_page(request, use=[], error="Nothing was deleted. Tick the files to delete.")
+        try:
+            gone = pickup.clear_inbox(cfg.inbox_dir, use)
+        except OSError:
+            return import_page(request, error="The files could not be sent to the Recycle Bin.")
+        return import_page(request, message=f"Sent {len(gone)} item{'' if len(gone) == 1 else 's'} to the Recycle Bin.")
+
+    def run_import(apply: bool, use: list[str]):
+        files, blocked, notes = find_exports(cfg.inbox_dir, use)
+        if blocked:
+            return None, blocked, notes
+        run = apply_import if apply else preview_import
+        result = run(
+            files, cfg.identity_dir, cfg.coverage_db, reliable_from=cfg.group_reliable_from, app_mode=cfg.app_mode
+        )
+        result.notes = notes + result.notes
+        return result, result.blocked, result.notes
+
+    @app.post("/import/preview", response_class=HTMLResponse)
+    def import_preview(request: Request, use: Annotated[list[str] | None, Form()] = None):
+        if cfg.is_demo:
+            return import_page(request, error="Demo mode does not read the inbox.")
+        use = use or []
+        result, blocked, _ = run_import(apply=False, use=use)
+        if result is None:
+            return import_page(request, use=use, error=" ".join(blocked))
+        return import_page(request, use=use, preview=result, fingerprint=inbox_fingerprint(cfg.inbox_dir, use))
+
+    @app.post("/import/apply", response_class=HTMLResponse)
+    def import_apply(request: Request, fingerprint: str = Form(""), use: Annotated[list[str] | None, Form()] = None):
+        if cfg.is_demo:
+            return import_page(request, error="Demo mode does not read the inbox.")
+        use = use or []
+        if fingerprint != inbox_fingerprint(cfg.inbox_dir, use):
+            result, blocked, _ = run_import(apply=False, use=use)
+            if result is None:
+                return import_page(request, use=use, error=" ".join(blocked))
+            return import_page(
+                request,
+                use=use,
+                preview=result,
+                fingerprint=inbox_fingerprint(cfg.inbox_dir, use),
+                error="The files changed since the preview. Here is a fresh preview.",
+            )
+        result, blocked, _ = run_import(apply=True, use=use)
+        if result is None or result.blocked:
+            return import_page(request, use=use, error=" ".join(blocked))
+        try:  # the inbox is a staging area for one import: clear what was not used (decisions log)
+            result.cleared = pickup.clear_inbox(cfg.inbox_dir)
+        except OSError:
+            result.notes.append("Some inbox files could not be sent to the Recycle Bin; delete them by hand.")
+        return import_page(request, preview=result)
 
     @app.post("/import/explore-campaigns", response_class=HTMLResponse)
     def import_explore_campaigns(request: Request):

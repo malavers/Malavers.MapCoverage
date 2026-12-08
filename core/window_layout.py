@@ -107,18 +107,34 @@ def _work_area(hwnd) -> Rect:
     return Rect(w.left, w.top, w.right, w.bottom)
 
 
+def _dpi_aware() -> None:
+    """Work in real pixels on every monitor. Without this, a screen scaled differently from the main one (a laptop
+    at 150%, say) gets virtualised coordinates and the windows land in the wrong place."""
+    ctypes, _, user32, _ = _win32()
+    try:
+        user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+    except AttributeError:  # older Windows
+        pass
+
+
 def _place(hwnd, target: Rect) -> None:
     _, _, user32, _ = _win32()
     user32.ShowWindow(hwnd, 9)  # SW_RESTORE: un-maximise first
-    window, visible = _rect(hwnd)
-    r = with_frame(target, window, visible)
-    user32.SetWindowPos(hwnd, 0, r.left, r.top, r.width, r.height, 0x0004 | 0x0040)  # NOZORDER | SHOWWINDOW
+    # Twice: moving a window to a monitor with different scaling makes Edge resize it; the second pass sets the
+    # exact size once it is on the target monitor.
+    for attempt in range(2):
+        window, visible = _rect(hwnd)
+        r = with_frame(target, window, visible)
+        user32.SetWindowPos(hwnd, 0, r.left, r.top, r.width, r.height, 0x0004 | 0x0040)  # NOZORDER | SHOWWINDOW
+        if attempt == 0:
+            time.sleep(0.3)
 
 
 def arrange(app_side: str = "left", timeout: float = 12.0, poll: float = 0.4) -> bool:
     """Wait for both windows, then place them. Returns False if either never appeared."""
     if sys.platform != "win32":
         return False
+    _dpi_aware()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         windows = _edge_windows()

@@ -51,10 +51,12 @@ def read_freshness(db_path: Path, limit_days: int, today: date | None = None) ->
                 "SELECT source_type, max(data_as_of), max(loaded_at) FROM data_loads GROUP BY source_type"
             )
         }
-        has_problems = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'history_problems'").fetchone()
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(history_problems)")}
+        has_problems = bool(columns)
+        red_only = "severity = 'red' AND " if "severity" in columns else ""
         problems = (
             conn.execute(
-                "SELECT count(*) FROM history_problems WHERE load_id = "
+                f"SELECT count(*) FROM history_problems WHERE {red_only}load_id = "
                 "(SELECT max(load_id) FROM data_loads WHERE source_type = 'history')"
             ).fetchone()[0]
             if has_problems

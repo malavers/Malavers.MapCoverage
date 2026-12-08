@@ -92,6 +92,44 @@ update this file at each `/end`.
   **Untested:** the second-stream overlap rule and the Home warning on real data (no real import yet). Michael is
   correcting flagged history entries in Deckhand.
 
+- **8 December, fourth session: the import is built** (decisions log, "How the import works"). `core/ingest/pipeline.py`
+  now has `find_exports` (sorts the inbox by content), `preview_import` (runs everything in a transaction, rolls
+  back, writes nothing) and `apply_import` (commits, records unmatched names with per-import counts, deletes the
+  imported files). Migration 0003: `map_status` (latest status snapshot), `schedule_days` (every schedule day seen;
+  `day_leaders` rebuilt from them), view `pending_from_status`. Group fields are derived with SQL from the
+  membership rows. Import screen step 3 (mock-up chosen: one card per file): Preview import, then Import or Cancel;
+  refuses if the inbox changed since the preview. The Phase 0 `import_exports` stays as a wrapper for the canary
+  test. 167 tests pass. **Not tried on real files yet.** Restart needed (new routes).
+- **Side by side on the laptop screen** (Michael: worked on the main screen, not after moving the app to the laptop
+  screen). Likely cause: different display scaling. The layout thread is now per-monitor DPI aware and places each
+  window twice (Edge resizes a window that changes monitor). **Michael to confirm** on the laptop screen.
+- **Handovers** (decisions log): a same-day check-in and next check-out by a different person (same map and stream)
+  is a handover, not a return. `find_handovers` marks `assignments.handover`; the overlap fix text suggests the
+  correction when the person changes; the preview shows the count. **Coverage metrics (not built yet) must join a
+  handover row with the next one** and count one working. Each handover is also kept as a map note in
+  `annotations` (Michael: notes, not reporting data); the Notes screen should list them. 170 tests pass.
+
+- **Downloads list tidy-up** (Michael chose "newest ticked + delete"): only the newest file of each kind is ticked to
+  start with (every weekly schedule is), older ones show an "older" tag, **Delete ticked** sends files to the Recycle
+  Bin (same safety as the move: only recognised exports, never another site's), and a Refresh button sits by the
+  list. Side by side on the laptop screen: **confirmed fixed** by Michael. 172 tests pass.
+
+- **Downloads, inbox and import flow reworked** (decisions log, "Downloads to inbox to import"). Downloads: Move
+  ticked, delete the rest (confirm step lists the rest and any name clash: replace or keep both). Inbox: a list with
+  tick boxes (newest per kind pre-ticked), buttons Preview import of ticked, Check ticked, Delete ticked, Campaign
+  evaluation. After an import the inbox is cleared (used files deleted, others to the Recycle Bin). Recycle Bin via
+  `pickup._recycle` (tests replace it so the real bin is not touched). 173 tests pass. Restart needed.
+
+- **Problems split red and yellow** (decisions log). Red rows are stored as `needs_review` and left out of numbers;
+  yellow rows are used with an assumption (overlap by someone else = handover on the next check-out date; duplicate
+  copy ignored). Check, preview, inspect and Home show the split; Home warns about red only. **Reports and metrics
+  (not built yet) must leave out `needs_review` rows.** 174 tests pass.
+
+- **Open Deckhand after a form** (Michael: Deckhand stayed full screen, app showed a black page). Cause: the return
+  page was a form-only address (`/import/check`), giving a 405 page with no "Map Coverage" title, so the layout could
+  not find the app window. Now it returns to the section page. Problem map numbers: plain text, no pill dot, no wrap.
+  **Michael to confirm** side by side after Check ticked. 174 tests pass.
+
 ## What's next
 
 1. **Michael** (15 min): finish correcting the flagged history entries in Deckhand, re-export the map history into
@@ -99,9 +137,12 @@ update this file at each `/end`.
    match the real groups, and say what the third role tag on the groups page is (it was masked).
 2. **Michael** (10 min): export the weekly schedules for the past 12 months (only one past week is in the inbox so
    far; they give past Sunday leaders).
-3. **Claude**: the import itself: preview what changes, import, delete raw files once confirmed, diff-based re-import,
-   data checks, pending detection, multi-file schedule import, unmatched names on the Import screen. Route make-demo
-   through the real importer. Restart needed after app changes: say so each time.
+3. **Michael**, once the corrected history is ready: restart the app, put all four exports (and any extra weekly
+   schedules) in the inbox, **Preview import**, check the counts look right, then **Import**. Then **Save to vault**.
+   Paste the preview's counts if anything looks off (they are name-free).
+3a. **Claude**, rest of the import: unmatched names on the Import screen (alias to a person, former/other, ignore;
+   mock-up first), map-name typo cleaning, `service_day` derivation (brief section 5), route make-demo through the
+   real importer. Restart needed after app changes: say so each time.
 4. **Claude**, after the import: campaigns screen (suggestions from the 14-day grouping snapped to a month or whole
    weeks; confirm, merge, split, rename, delete, add; three shapes), "check the Campaign tick" history problem, two
    values for coverage, per-map campaign reach, maps missed by recent campaigns. Circuit overseer visits screen.

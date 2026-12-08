@@ -167,6 +167,10 @@ label.check-plain { display: flex; gap: .5rem; align-items: center; font-weight:
 .source.ready { color: var(--ok); }
 .source.unknown_source { color: var(--warn); }
 .source.other_site { color: var(--bad); }
+/* history problems: colour by severity, a bar on the row's left edge; the map number never wraps */
+.map-no { white-space: nowrap; font-weight: 600; }
+tr.problem-red td:first-child { box-shadow: inset 4px 0 0 var(--bad); color: var(--bad); }
+tr.problem-yellow td:first-child { box-shadow: inset 4px 0 0 var(--warn); color: var(--warn); }
 .subhead { margin: 1.3rem 0 .4rem; font-size: 1.05rem; font-weight: 400; }
 
 /* ---- narrower windows (side by side) and phones -------------------------------------------------------------- */

@@ -15,11 +15,15 @@ from pathlib import Path
 from core.ingest.common import FormatError
 from core.ingest.history import HistoryRow
 from core.ingest.status import StatusExport
+from core.text import normalise_name
+
+RED, YELLOW = "red", "yellow"  # red: not used until fixed; yellow: used, with an assumption (decisions log)
 
 KINDS = {
     "unreadable": "A date can't be read. Re-enter the dates of this check-out in Deckhand.",
     "backwards": "Check-in is before check-out. Correct one of the two dates in Deckhand.",
-    "duplicate": "The same check-out is entered twice (same map, person and date). Delete one in Deckhand.",
+    "duplicate": "The same check-out is entered twice (same map, person and date). One is used and the copy ignored; "
+    "deleting the copy in Deckhand is optional.",
     "overlap": "Checked out again (same kind: regular or campaign) before this was returned. Correct the check-in.",
     "future": "A date is after the export date. Correct it in Deckhand.",
     "open_but_in": "Not returned in the history, but the map status says the map is in. Add the check-in in Deckhand.",
@@ -36,12 +40,51 @@ class Problem:
     check_in: date | None
     next_row: int | None = None  # overlap: the check-out that started before this one was returned
     next_campaign: bool = False
+    person_changed: bool = False  # overlap: the next check-out is by someone else (name-free flag)
+
+    @property
+    def severity(self) -> str:
+        if self.kind == "duplicate" or (self.kind == "overlap" and self.person_changed):
+            return YELLOW
+        return RED
 
     @property
     def fix(self) -> str:
         if self.kind == "overlap" and self.next_row:
-            return f"{KINDS[self.kind]} Next check-out: row {self.next_row}."
+            if self.person_changed:
+                return (
+                    f"Checked out again by someone else (row {self.next_row}) before this was returned. Used as a "
+                    "handover to the next leader on that check-out date (assumed). Fixing is optional: set this "
+                    "check-in to the next check-out's date."
+                )
+            return (
+                f"Checked out again by the same person (row {self.next_row}) before this was returned. Not used until "
+                "the check-in is corrected in Deckhand."
+            )
         return KINDS[self.kind]
+
+
+def _same_person(a: HistoryRow, b: HistoryRow) -> bool:
+    return normalise_name(a.publisher_name) == normalise_name(b.publisher_name)
+
+
+def find_handovers(rows: list[HistoryRow]) -> dict[int, date]:
+    """Rows whose check-in is a handover, not a return (decisions log, 8 December 2026): the next check-out of the
+    same map and stream is by a different person, on the check-in day, or before the check-in (or with no check-in
+    at all: an assumed handover, a yellow problem). Returns spreadsheet row number -> the handover date."""
+    streams: dict[tuple[str, bool], list[HistoryRow]] = defaultdict(list)
+    for r in rows:
+        if r.check_out and not r.date_problem:
+            streams[(r.map_number, r.campaign)].append(r)
+    out: dict[int, date] = {}
+    for entries in streams.values():
+        entries.sort(key=lambda r: (r.check_out, r.row_no))
+        for earlier, later in zip(entries, entries[1:], strict=False):
+            if _same_person(earlier, later) or (earlier.check_in and earlier.check_in < earlier.check_out):
+                continue
+            if earlier.check_in is None or earlier.check_in >= later.check_out:
+                out[earlier.row_no] = later.check_out
+    return out
 
 
 def find_problems(
@@ -89,6 +132,7 @@ def find_problems(
                             earlier.check_in,
                             later.row_no,
                             later.campaign,
+                            not _same_person(earlier, later),
                         )
                     )
         last = entries[-1]
@@ -98,14 +142,15 @@ def find_problems(
     return out
 
 
-def newest_exports(folder: Path) -> dict[str, Path]:
-    """The newest map history and map status export in a folder, by kind."""
+def newest_exports(folder: Path, use: list[str] | None = None) -> dict[str, Path]:
+    """The newest map history and map status export in a folder (or among the files named in `use`), by kind."""
     from core.ingest.detect import detect_kind
 
     files: dict[str, Path] = {}
     if not folder.is_dir():
         return files
-    for path in sorted(folder.iterdir(), key=lambda p: p.stat().st_mtime):
+    paths = [p for p in folder.iterdir() if use is None or p.name in use]
+    for path in sorted(paths, key=lambda p: p.stat().st_mtime):
         if path.is_file() and path.suffix.lower() in (".xlsx", ".xlsm"):
             try:
                 kind = detect_kind(path)
@@ -116,12 +161,12 @@ def newest_exports(folder: Path) -> dict[str, Path]:
     return files
 
 
-def folder_problems(folder: Path) -> list[Problem] | None:
+def folder_problems(folder: Path, use: list[str] | None = None) -> list[Problem] | None:
     """Problems in the newest map history in a folder (with the newest status export, if any). None: no history."""
     from core.ingest.history import parse_history
     from core.ingest.status import parse_status
 
-    files = newest_exports(folder)
+    files = newest_exports(folder, use)
     if "history" not in files:
         return None
     try:

@@ -13,7 +13,18 @@ from core import edge
 from core.demo.exports import write_all
 from core.demo.world import build_world
 from core.ingest.detect import detect_kind
-from core.pickup import OTHER_SITE, READY, UNKNOWN_SOURCE, is_synced, move_to_inbox, read_source, scan
+from core.pickup import (
+    OTHER_SITE,
+    READY,
+    UNKNOWN_SOURCE,
+    delete_found,
+    is_synced,
+    move_to_inbox,
+    older,
+    preticked,
+    read_source,
+    scan,
+)
 from core.settings import AppSettings, SettingsError, check_url, load_settings, save_settings
 
 HOST = "deckhand.org.au"
@@ -199,3 +210,23 @@ def test_settings_keep_side_by_side_choices(tmp_path):
     save_settings(tmp_path, AppSettings("Profile 9", side_by_side=False, app_side="right"))
     loaded = load_settings(tmp_path)
     assert loaded.side_by_side is False and loaded.app_side == "right"
+
+
+def test_only_the_newest_of_each_kind_is_ticked(downloads: Path):
+    newer = downloads / "Map-History (2).xlsx"
+    newer.write_bytes((downloads / "Map-History.xlsx").read_bytes())
+    mark(newer, f"https://{HOST}/territories/export")
+    later = time.time() + 60
+    os.utime(newer, (later, later))
+    found = scan(downloads, HOST)
+    assert preticked(found) == {"Map-History (2).xlsx", "Maps_Export.xlsx", "Weekly_Schedule.xlsx"}
+    assert "Map-History.xlsx" in older(found) and "Weekly_Schedule.xlsx" not in older(found)
+
+
+def test_delete_sends_only_recognised_files_to_the_bin(downloads: Path):
+    (downloads / "Groups_files").mkdir()
+    binned: list[Path] = []
+    asked = ["Map-History.xlsx", "Groups.html", "Map-History from elsewhere.xlsx", "notes.txt", "../escape.xlsx"]
+    done = delete_found(downloads, asked, HOST, recycle=binned.extend)
+    assert done == ["Map-History.xlsx", "Groups.html"]
+    assert [p.name for p in binned] == ["Map-History.xlsx", "Groups.html", "Groups_files"]

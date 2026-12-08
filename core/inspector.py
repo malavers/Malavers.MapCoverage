@@ -422,10 +422,14 @@ def cross_checks(found: dict) -> list[str]:
     not_in_history = sorted(r.map_number for r in rows if r.in_coverage and r.map_number not in latest)
     problems = history_checks.find_problems(found["history"], found["status"])
     kinds = Counter(p.kind for p in problems)
-    lines = [f"history problems (fix in Deckhand, then re-export): {len(problems)}"]
+    red = sum(p.severity == history_checks.RED for p in problems)
+    lines = [
+        f"history problems: {len(problems)} "
+        f"({red} red: not used until fixed; {len(problems) - red} yellow: used, assumed)"
+    ]
     lines += [f"  {kind} {n}" for kind, n in kinds.most_common()]
     lines += [
-        f"  {p.kind}: map {p.map_number}, row {p.row_no}, out {_d(p.check_out)}, in {_d(p.check_in)}"
+        f"  {p.severity} {p.kind}: map {p.map_number}, row {p.row_no}, out {_d(p.check_out)}, in {_d(p.check_in)}"
         + (f", next row {p.next_row}{' (campaign)' if p.next_campaign else ''}" if p.next_row else "")
         for p in problems[:30]
     ]

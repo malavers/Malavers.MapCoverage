@@ -85,7 +85,7 @@ def test_history_problems_stored_and_warned(run):
     kinds = sorted(r[0] for r in conn.execute("SELECT kind FROM history_problems"))
     conn.close()
     assert kinds == ["backwards", "backwards", "backwards", "duplicate"]  # planted faults; the import still ran
-    assert read_freshness(Path(run["coverage"]), 30).history_problems == 4
+    assert read_freshness(Path(run["coverage"]), 30).history_problems == 3  # red only: the duplicate is yellow
 
 
 def test_no_name_anywhere_on_the_project_side(run):

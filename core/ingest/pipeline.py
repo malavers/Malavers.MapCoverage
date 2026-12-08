@@ -1,33 +1,655 @@
 """Import pipeline: parsed rows (with names) -> core.identity swaps names for publisher_id -> coverage.db.
 
 This is the only import code allowed to use core.identity (allow-list in pyproject.toml). Nothing written to
-coverage.db, the log or the returned summary holds a name.
+coverage.db, the log or the returned preview holds a name.
 
-Phase 0 form: imports the four exports into an EMPTY coverage.db. Phase 1 adds diff-based re-import, data checks,
-pending detection, data-as-of handling and the Import screen.
+Two steps (brief section 4, import rules):
+- preview_import runs the whole import inside one transaction, measures what would change, then rolls back.
+  identity.db is opened read-only; people not known yet get temporary IDs that never leave the transaction.
+- apply_import runs the same import and commits; new people get IDs in identity.db; the imported files are deleted.
+
+History and status are full snapshots and replace what is stored (a history missing many stored rows is refused).
+A groups page is compared with the open membership rows. Schedule days accumulate in schedule_days and day_leaders
+is rebuilt from them each time. A source with no changes still gets a data_loads row, so "data as of" moves on.
+valid_to is inclusive: the last day a row holds.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
+import sqlite3
+from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from itertools import groupby
 from pathlib import Path
 
 from core.db import open_coverage
-from core.identity import IdentityStore, open_identity
+from core.identity import IdentityStore, open_identity, open_identity_readonly
+from core.ingest.common import FormatError
+from core.ingest.detect import LABELS, detect_kind
 from core.ingest.groups_html import parse_groups
 from core.ingest.history import parse_history
-from core.ingest.history_checks import find_problems
+from core.ingest.history_checks import RED, find_handovers, find_problems
 from core.ingest.schedule import parse_schedule
-from core.ingest.status import parse_status
+from core.ingest.status import StatusExport, parse_status
 from core.logs import add_file_log, get_logger
+from core.text import normalise_name
 
 _MAP_NAME = re.compile(r"^(City|SemiRural|Township|Rural)\s*-\s*(.+?)\s+\d+\s*$")  # assumed wording
+REMOVED_LIMIT = (10, 0.05)  # refuse a history missing more than max(10, 5%) of the stored rows
 
 
 class ImportRefused(RuntimeError):
-    pass
+    """A name-free reason the import cannot go ahead."""
+
+
+@dataclass
+class SourceChange:
+    """What one source changes. counts are changes; facts are for information."""
+
+    kind: str
+    files: list[str]
+    as_of: date
+    counts: dict[str, int]
+    facts: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def label(self) -> str:
+        return LABELS[self.kind]
+
+    @property
+    def changed(self) -> bool:
+        return any(self.counts.values())
+
+
+@dataclass
+class ImportPreview:
+    """Name-free: safe to show, print or log."""
+
+    sources: list[SourceChange] = field(default_factory=list)
+    blocked: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    unmatched_names: int = 0
+    unmatched_rows: int = 0
+    history_problems: int = 0  # red: rows not used until fixed in Deckhand
+    history_assumed: int = 0  # yellow: rows used with an assumption
+    pending: int = 0
+    new_people: int = 0
+    applied: bool = False
+    deleted: list[str] = field(default_factory=list)
+    cleared: list[str] = field(default_factory=list)  # other inbox files sent to the Recycle Bin after
+
+    @property
+    def changed(self) -> bool:
+        return any(s.changed for s in self.sources)
+
+    def source(self, kind: str) -> SourceChange | None:
+        return next((s for s in self.sources if s.kind == kind), None)
+
+
+@dataclass(frozen=True)
+class InboxFiles:
+    history: Path | None = None
+    status: Path | None = None
+    groups: Path | None = None
+    schedules: tuple[Path, ...] = ()
+
+    def paths(self) -> list[Path]:
+        return [p for p in (self.history, self.status, self.groups) if p] + list(self.schedules)
+
+
+def find_exports(folder: Path, use: list[str] | None = None) -> tuple[InboxFiles, list[str], list[str]]:
+    """Sort the inbox (or only the files named in `use`) by content. Returns (files, blocked, notes); messages hold
+    file names only."""
+    found: dict[str, list[Path]] = defaultdict(list)
+    blocked, notes = [], []
+    if folder.is_dir():
+        for path in sorted(folder.iterdir()):
+            if path.is_file() and (use is None or path.name in use):
+                kind = detect_kind(path)
+                if kind:
+                    found[kind].append(path)
+                else:
+                    notes.append(f"{path.name} is not an export; it stays in the inbox.")
+    for kind in ("history", "status", "groups"):
+        if len(found[kind]) > 1:
+            blocked.append(f"{len(found[kind])} {LABELS[kind].lower()} files ticked: tick only one.")
+    files = InboxFiles(
+        history=found["history"][0] if len(found["history"]) == 1 else None,
+        status=found["status"][0] if len(found["status"]) == 1 else None,
+        groups=found["groups"][0] if len(found["groups"]) == 1 else None,
+        schedules=tuple(found["schedule"]),
+    )
+    if not files.paths() and not blocked:
+        blocked.append("No exports ticked in the inbox." if use is not None else "No exports in the inbox.")
+    return files, blocked, notes
+
+
+def inbox_fingerprint(folder: Path, use: list[str] | None = None) -> str:
+    """File names, sizes and times: Import refuses to apply when the files changed after the preview."""
+    if not folder.is_dir():
+        return ""
+    parts = [
+        f"{p.name}:{p.stat().st_size}:{p.stat().st_mtime_ns}"
+        for p in sorted(folder.iterdir())
+        if p.is_file() and (use is None or p.name in use)
+    ]
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+
+# ---- names ---------------------------------------------------------------------------------------------------------
+
+
+class _Names:
+    """Names to publisher_id. In a preview nothing is written: new people get temporary IDs."""
+
+    def __init__(self, store: IdentityStore | None, mint: bool):
+        self.store, self.mint = store, mint
+        self.temp: dict[str, str] = {}
+        self.new_people = 0
+        self.unmatched: dict[str, list] = {}  # name -> [rows, first seen]; never leaves this module
+
+    def resolve(self, name: str) -> str | None:
+        if not name:
+            return None
+        pid = self.store.resolve(name) if self.store else None
+        return pid or self.temp.get(normalise_name(name))
+
+    def person(self, name: str) -> str:
+        pid = self.resolve(name)
+        if pid:
+            return pid
+        self.new_people += 1
+        if self.mint:
+            return self.store.add_person(name)
+        pid = f"new-{self.new_people}"
+        self.temp[normalise_name(name)] = pid
+        return pid
+
+    def miss(self, name: str, seen_on: date) -> None:
+        entry = self.unmatched.setdefault(name, [0, seen_on])
+        entry[0] += 1
+        entry[1] = min(entry[1], seen_on)
+
+
+# ---- helpers -------------------------------------------------------------------------------------------------------
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _iso(d: date | None) -> str | None:
+    return d.isoformat() if d else None
+
+
+def file_date(path: Path) -> date:
+    """When the export was saved (the file's modified time). The pick-up and moves keep it."""
+    return datetime.fromtimestamp(path.stat().st_mtime).date()
+
+
+def _load(conn, kind: str, path: Path, as_of: date, rows_in: int, rows_changed: int) -> int:
+    cur = conn.execute(
+        "INSERT INTO data_loads (source_type, source_file, data_as_of, loaded_at, rows_in, rows_changed) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (kind, path.name, as_of.isoformat(), _now(), rows_in, rows_changed),
+    )
+    return cur.lastrowid
+
+
+def _not_older(conn, kind: str, as_of: date) -> None:
+    latest = conn.execute("SELECT max(data_as_of) FROM data_loads WHERE source_type = ?", (kind,)).fetchone()[0]
+    if latest and as_of.isoformat() < latest:
+        raise ImportRefused(f"The {LABELS[kind].lower()} file is older than the one already imported ({latest}).")
+
+
+def _publisher(conn, pid: str | None) -> None:
+    if pid:
+        conn.execute("INSERT OR IGNORE INTO publishers (publisher_id) VALUES (?)", (pid,))
+
+
+# ---- sources -------------------------------------------------------------------------------------------------------
+
+
+def _groups(conn, path: Path, names: _Names, as_of: date) -> SourceChange:
+    _not_older(conn, "groups", as_of)
+    groups = parse_groups(path)
+    new = {names.person(n): g for g, people in sorted(groups.items()) for n in people}
+    current = {
+        r[0]: (r[1], r[2])
+        for r in conn.execute("SELECT publisher_id, group_no, valid_from FROM group_membership WHERE valid_to IS NULL")
+    }
+    joined = [p for p in new if p not in current]
+    moved = [p for p in new if p in current and current[p][0] != new[p]]
+    left = [p for p in current if p not in new]
+    change = SourceChange(
+        "groups",
+        [path.name],
+        as_of,
+        {"joined": len(joined), "moved": len(moved), "left": len(left)},
+        {"groups": len(groups), "people": len(new)},
+    )
+    load = _load(conn, "groups", path, as_of, len(new), len(joined) + len(moved) + len(left))
+    day, day_before = as_of.isoformat(), (as_of - timedelta(days=1)).isoformat()
+    for pid in moved + left:
+        since = current[pid][1]
+        if since == day:  # a second groups page the same day replaces the first
+            conn.execute("DELETE FROM group_membership WHERE publisher_id = ? AND valid_from = ?", (pid, since))
+        else:
+            conn.execute(
+                "UPDATE group_membership SET valid_to = ? WHERE publisher_id = ? AND valid_from = ?",
+                (day_before, pid, since),
+            )
+    for pid in joined + moved:
+        _publisher(conn, pid)
+        conn.execute(
+            "INSERT INTO group_membership (publisher_id, group_no, valid_from, basis, load_id) "
+            "VALUES (?, ?, ?, 'confirmed', ?)",
+            (pid, new[pid], day, load),
+        )
+    for group_no in groups:
+        key = f"SAT-{group_no}"
+        conn.execute(
+            "INSERT INTO group_labels (group_key, label, short_label, sort_order, valid_from) "
+            "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM group_labels WHERE group_key = ?)",
+            (key, f"Saturday Group {group_no}", f"Sat G{group_no}", 30 + group_no, day, key),
+        )
+    return change
+
+
+def _status(conn, path: Path, status: StatusExport, names: _Names, as_of: date) -> SourceChange:
+    _not_older(conn, "status", as_of)
+    maps = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT map_number, map_type, map_name FROM maps")}
+    before = {
+        r[0]: tuple(r[1:])
+        for r in conn.execute("SELECT map_number, is_out, check_out, check_in, publisher_id FROM map_status")
+    }
+    rows = []
+    for row in status.rows:
+        pid = names.resolve(row.assigned_name) if row.is_out else None
+        rows.append((row, (int(row.is_out), _iso(row.check_out), _iso(row.check_in), pid)))
+    new_maps = sum(r.map_number not in maps for r, _ in rows)
+    renamed = sum(r.map_number in maps and maps[r.map_number] != (r.map_type, r.map_name) for r, _ in rows)
+    moved = sum(before.get(r.map_number) != state for r, state in rows) if before else len(rows)
+    change = SourceChange(
+        "status",
+        [path.name],
+        as_of,
+        {"new_maps": new_maps, "renamed": renamed, "changed_state": moved},
+        {"maps": len(rows), "out": sum(r.is_out for r, _ in rows)},
+    )
+    load = _load(conn, "status", path, as_of, len(rows), new_maps + renamed + moved)
+    for row, _ in rows:
+        match = _MAP_NAME.match(row.map_name)
+        conn.execute(
+            "INSERT INTO maps (map_number, map_type, locality_type, place, map_name, in_coverage) "
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (map_number) DO UPDATE SET map_type = excluded.map_type, "
+            "locality_type = excluded.locality_type, place = excluded.place, map_name = excluded.map_name, "
+            "in_coverage = excluded.in_coverage",
+            (
+                row.map_number,
+                row.map_type,
+                match.group(1) if match else None,
+                match.group(2) if match else None,
+                row.map_name,
+                int(row.in_coverage),
+            ),
+        )
+    conn.execute("DELETE FROM map_status")
+    for row, (is_out, check_out, check_in, pid) in rows:
+        _publisher(conn, pid)
+        conn.execute(
+            "INSERT INTO map_status (map_number, is_out, check_out, check_in, publisher_id, load_id) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (row.map_number, is_out, check_out, check_in, pid, load),
+        )
+    return change
+
+
+def _schedules(conn, paths: tuple[Path, ...], names: _Names, as_of: date | None) -> SourceChange:
+    stored = {(r[0], r[1]): r[2] for r in conn.execute("SELECT on_date, service_day, publisher_id FROM schedule_days")}
+    added = changed = days = 0
+    dates: list[date] = []
+    for path in sorted(paths, key=file_date):
+        rows = parse_schedule(path)
+        new = {
+            (r.on.isoformat(), r.service_day): names.person(r.conductor_name) if r.conductor_name else None
+            for r in rows
+        }
+        file_added = sum(k not in stored for k in new)
+        file_changed = sum(k in stored and stored[k] != pid for k, pid in new.items())
+        load = _load(conn, "schedule", path, as_of or file_date(path), len(new), file_added + file_changed)
+        for (on, day), pid in new.items():
+            if (on, day) not in stored or stored[(on, day)] != pid:
+                _publisher(conn, pid)
+                conn.execute(
+                    "INSERT INTO schedule_days (on_date, service_day, publisher_id, load_id) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT (on_date, service_day) DO UPDATE SET publisher_id = excluded.publisher_id, "
+                    "load_id = excluded.load_id",
+                    (on, day, pid, load),
+                )
+            stored[(on, day)] = pid
+        added, changed, days = added + file_added, changed + file_changed, days + len(new)
+        dates += [r.on for r in rows]
+    before = conn.execute("SELECT count(*) FROM day_leaders WHERE service_day <> 'Sun'").fetchone()[0]
+    _rebuild_leaders(conn)
+    after = conn.execute("SELECT count(*) FROM day_leaders WHERE service_day <> 'Sun'").fetchone()[0]
+    newest = max(dates) if dates else (as_of or date.today())
+    return SourceChange(
+        "schedule",
+        [p.name for p in paths],
+        as_of or newest,
+        {"new_days": added, "changed_days": changed},
+        {"files": len(paths), "days": days, "weekday_leader_periods": after, "periods_before": before},
+    )
+
+
+def _rebuild_leaders(conn) -> None:
+    """Weekdays carry forward until the leader changes; each Sunday stands alone (brief section 4)."""
+    conn.execute("DELETE FROM day_leaders")
+    rows = conn.execute(
+        "SELECT service_day, on_date, publisher_id, load_id FROM schedule_days ORDER BY service_day, on_date"
+    ).fetchall()
+    for day, items in groupby(rows, key=lambda r: r[0]):
+        open_from, open_pid = None, None
+        for _, on, pid, load in items:
+            if day == "Sun":
+                conn.execute(
+                    "INSERT INTO day_leaders (service_day, publisher_id, valid_from, valid_to, load_id) "
+                    "VALUES ('Sun', ?, ?, ?, ?)",
+                    (pid, on, on, load),
+                )
+                continue
+            if open_from is not None and pid == open_pid:
+                continue
+            if open_from is not None:
+                last = (date.fromisoformat(on) - timedelta(days=1)).isoformat()
+                conn.execute(
+                    "UPDATE day_leaders SET valid_to = ? WHERE service_day = ? AND valid_from = ?",
+                    (last, day, open_from),
+                )
+            conn.execute(
+                "INSERT INTO day_leaders (service_day, publisher_id, valid_from, load_id) VALUES (?, ?, ?, ?)",
+                (day, pid, on, load),
+            )
+            open_from, open_pid = on, pid
+
+
+_KEYED = """
+    SELECT map_number m, check_out co, check_in ci, coalesce(publisher_id, '') p, campaign_flag c,
+           row_number() OVER (PARTITION BY map_number, check_out ORDER BY check_in, publisher_id) k
+    FROM {table}
+"""
+
+
+def _history(
+    conn, path: Path, status: StatusExport | None, names: _Names, as_of: date, first_import: bool
+) -> tuple[SourceChange, int]:
+    _not_older(conn, "history", as_of)
+    history = parse_history(path)
+    conn.execute(
+        "CREATE TEMP TABLE new_assignments AS SELECT map_number, publisher_id, check_out, check_in, days_out, "
+        "status, campaign_flag, data_flag, handover FROM assignments WHERE 0"
+    )
+    handovers = find_handovers(history)
+    problems = find_problems(history, status)
+    red = {p.row_no: p.kind for p in problems if p.severity == RED}
+    copies = {p.row_no for p in problems if p.kind == "duplicate"}  # yellow: the first is used, the copy ignored
+    for row in history:
+        if row.row_no in copies:
+            continue
+        check_in = handovers.get(row.row_no, row.check_in)  # an assumed handover ends on the next check-out
+        pid = names.resolve(row.publisher_name)
+        flag = None
+        if pid is None and row.publisher_name:
+            names.miss(row.publisher_name, row.check_out or as_of)
+            flag = "unmatched_name"
+        if row.date_problem or row.check_out is None:
+            state, days_out, flag = "needs_review", None, "bad_date"
+        elif check_in is not None and check_in < row.check_out:
+            state, days_out, flag = "needs_review", None, "check_in_before_check_out"
+        elif row.row_no in red:  # not used until fixed in Deckhand
+            state, days_out, flag = "needs_review", None, red[row.row_no]
+        elif check_in is None:
+            state, days_out = "out", None
+        else:
+            state, days_out = "returned", (check_in - row.check_out).days
+            if row.row_no in handovers and check_in != row.check_in:
+                flag = "handover_assumed"
+        conn.execute(
+            "INSERT INTO temp.new_assignments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                row.map_number,
+                pid,
+                (row.check_out or as_of).isoformat(),
+                _iso(check_in),
+                days_out,
+                state,
+                int(row.campaign),
+                flag,
+                int(row.row_no in handovers),
+            ),
+        )
+    diff = conn.execute(
+        f"""
+        WITH o AS ({_KEYED.format(table="main.assignments")}), n AS ({_KEYED.format(table="temp.new_assignments")})
+        SELECT
+            (SELECT count(*) FROM n LEFT JOIN o ON o.m = n.m AND o.co = n.co AND o.k = n.k WHERE o.m IS NULL),
+            (SELECT count(*) FROM o LEFT JOIN n ON o.m = n.m AND o.co = n.co AND o.k = n.k WHERE n.m IS NULL),
+            (SELECT count(*) FROM o JOIN n ON o.m = n.m AND o.co = n.co AND o.k = n.k
+                WHERE o.ci IS NULL AND n.ci IS NOT NULL),
+            (SELECT count(*) FROM o JOIN n ON o.m = n.m AND o.co = n.co AND o.k = n.k
+                WHERE NOT (o.ci IS NULL AND n.ci IS NOT NULL) AND NOT (o.ci IS n.ci AND o.p = n.p AND o.c = n.c)),
+            (SELECT count(*) FROM o)
+        """
+    ).fetchone()
+    added, removed, returned, changed, stored = diff
+    if not first_import and removed > max(REMOVED_LIMIT[0], REMOVED_LIMIT[1] * stored):
+        raise ImportRefused(
+            f"The map history is missing {removed} of the {stored} rows already stored. "
+            "Was it exported with a date filter? Export the full history and try again."
+        )
+    load = _load(conn, "history", path, as_of, len(history), added + removed + returned + changed)
+    conn.executemany(
+        "INSERT INTO history_problems (load_id, kind, row_no, map_number, check_out, check_in, severity) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(load, p.kind, p.row_no, p.map_number, _iso(p.check_out), _iso(p.check_in), p.severity) for p in problems],
+    )
+    if added or removed or returned or changed:
+        conn.execute("DELETE FROM assignments")
+        for number, name in sorted({(r.map_number, r.map_name) for r in history}):  # maps the status does not list
+            conn.execute(
+                "INSERT OR IGNORE INTO maps (map_number, map_name, in_coverage) VALUES (?, ?, 1)", (number, name)
+            )
+        conn.execute(
+            "INSERT INTO publishers (publisher_id) SELECT DISTINCT publisher_id FROM temp.new_assignments "
+            "WHERE publisher_id IS NOT NULL AND publisher_id NOT IN (SELECT publisher_id FROM publishers)"
+        )
+        conn.execute(
+            "INSERT INTO assignments (map_number, publisher_id, check_out, check_in, days_out, status, "
+            "campaign_flag, data_flag, handover, load_id) SELECT map_number, publisher_id, check_out, check_in, "
+            "days_out, status, campaign_flag, data_flag, handover, ? FROM temp.new_assignments",
+            (load,),
+        )
+    review = conn.execute("SELECT count(*) FROM temp.new_assignments WHERE status = 'needs_review'").fetchone()[0]
+    conn.execute("DROP TABLE temp.new_assignments")
+    change = SourceChange(
+        "history",
+        [path.name],
+        as_of,
+        {"added": added, "returned": returned, "changed": changed, "removed": removed},
+        {"rows": len(history), "needs_review": review, "handovers": len(handovers)},
+    )
+    return change, problems
+
+
+HANDOVER_NOTE = "Handed to another leader mid-way; the map kept being worked (handover, not a return)."
+
+
+def _handover_notes(conn) -> None:
+    """One map note per handover (decisions log): information, not a metric or a flag needing a reason.
+    Notes for handovers still in the history are kept as they are; ones no longer there are removed."""
+    handovers = "SELECT map_number, check_in FROM assignments WHERE handover = 1"
+    conn.execute(
+        f"DELETE FROM annotations WHERE trigger = 'handover' AND source = 'rule' "
+        f"AND (scope_key, date_from) NOT IN ({handovers})"
+    )
+    conn.execute(
+        "INSERT INTO annotations (scope_type, scope_key, date_from, date_to, trigger, reason_text, source, status, "
+        f"created_on) SELECT DISTINCT 'map', h.map_number, h.check_in, h.check_in, 'handover', ?, 'rule', "
+        f"'confirmed', ? FROM ({handovers}) h WHERE NOT EXISTS (SELECT 1 FROM annotations a WHERE "
+        "a.trigger = 'handover' AND a.scope_key = h.map_number AND a.date_from = h.check_in)",
+        (HANDOVER_NOTE, _now()),
+    )
+
+
+def _derive(conn, reliable_from: date) -> None:
+    """Group fields from the membership rows (brief section 5); publisher first and last seen."""
+    rf = reliable_from.isoformat()
+    covering = (
+        "FROM group_membership m WHERE m.publisher_id = assignments.publisher_id AND m.valid_from <= "
+        "assignments.check_out AND (m.valid_to IS NULL OR m.valid_to >= assignments.check_out)"
+    )
+    earliest = "FROM group_membership m WHERE m.publisher_id = assignments.publisher_id"
+    conn.execute("UPDATE assignments SET group_no = NULL, group_basis = 'unknown', assignment_kind = 'unknown'")
+    conn.execute(
+        f"UPDATE assignments SET group_no = (SELECT m.group_no {covering}), group_basis = 'confirmed', "
+        f"assignment_kind = 'group' WHERE check_out >= ? AND EXISTS (SELECT 1 {covering})",
+        (rf,),
+    )
+    # Before the first groups snapshot but inside the reliable window: the earliest known group, assumed.
+    conn.execute(
+        f"UPDATE assignments SET group_no = (SELECT m.group_no {earliest} ORDER BY m.valid_from LIMIT 1), "
+        f"group_basis = 'assumed', assignment_kind = 'group' "
+        f"WHERE check_out >= ? AND group_no IS NULL AND check_out < (SELECT min(m.valid_from) {earliest})",
+        (rf,),
+    )
+    conn.execute(
+        """
+        UPDATE publishers SET
+            first_seen = (SELECT min(check_out) FROM assignments a WHERE a.publisher_id = publishers.publisher_id),
+            last_seen  = (SELECT max(check_out) FROM assignments a WHERE a.publisher_id = publishers.publisher_id)
+        """
+    )
+
+
+# ---- the run -------------------------------------------------------------------------------------------------------
+
+
+def _run(conn, files: InboxFiles, names: _Names, reliable_from: date, as_of: date | None) -> ImportPreview:
+    preview = ImportPreview()
+    first_history = conn.execute("SELECT count(*) FROM assignments").fetchone()[0] == 0
+    status = parse_status(files.status) if files.status else None
+    if files.groups:
+        preview.sources.append(_groups(conn, files.groups, names, as_of or file_date(files.groups)))
+    if files.schedules:  # before status: a map can be out to someone first named in a schedule
+        preview.sources.append(_schedules(conn, files.schedules, names, as_of))
+    if files.status:
+        status_as_of = as_of or status.generated_on or file_date(files.status)
+        preview.sources.append(_status(conn, files.status, status, names, status_as_of))
+    if files.history:
+        change, problems = _history(
+            conn, files.history, status, names, as_of or file_date(files.history), first_history
+        )
+        preview.sources.append(change)
+        preview.history_problems = sum(p.severity == RED for p in problems)
+        preview.history_assumed = len(problems) - preview.history_problems
+        preview.unmatched_names = len(names.unmatched)
+        preview.unmatched_rows = sum(n for n, _ in names.unmatched.values())
+    _derive(conn, reliable_from)
+    _handover_notes(conn)
+    preview.pending = conn.execute("SELECT count(*) FROM pending_from_status").fetchone()[0]
+    preview.new_people = names.new_people
+    return preview
+
+
+def _transaction(coverage_path: Path, identity_dir: Path, work, commit: bool) -> ImportPreview:
+    conn = open_coverage(coverage_path, identity_dir)
+    conn.isolation_level = None  # explicit BEGIN / COMMIT / ROLLBACK
+    try:
+        conn.execute("BEGIN")
+        try:
+            preview = work(conn)
+        except (ImportRefused, FormatError) as exc:
+            conn.execute("ROLLBACK")
+            return ImportPreview(blocked=[str(exc)])
+        except sqlite3.Error:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT" if commit else "ROLLBACK")
+        return preview
+    finally:
+        conn.close()
+
+
+def preview_import(
+    files: InboxFiles,
+    identity_dir: Path,
+    coverage_path: Path,
+    *,
+    reliable_from: date,
+    as_of: date | None = None,
+    app_mode: str = "normal",
+) -> ImportPreview:
+    """What the import would change. Writes nothing (identity.db is opened read-only)."""
+    store = open_identity_readonly(identity_dir, app_mode=app_mode)
+    try:
+        names = _Names(store, mint=False)
+        return _transaction(
+            coverage_path, identity_dir, lambda c: _run(c, files, names, reliable_from, as_of), commit=False
+        )
+    finally:
+        if store:
+            store.close()
+
+
+def apply_import(
+    files: InboxFiles,
+    identity_dir: Path,
+    coverage_path: Path,
+    *,
+    reliable_from: date,
+    as_of: date | None = None,
+    app_mode: str = "normal",
+    log_path: Path | None = None,
+    delete_files: bool = True,
+) -> ImportPreview:
+    """Import and commit; then record unmatched names and delete the imported files."""
+    log = get_logger()
+    with open_identity(identity_dir, app_mode=app_mode) as store:
+        handler = add_file_log(log_path, store.labelled_names) if log_path else None
+        try:
+            names = _Names(store, mint=True)
+            result = _transaction(
+                coverage_path, identity_dir, lambda c: _run(c, files, names, reliable_from, as_of), commit=True
+            )
+            if result.blocked:
+                log.warning("import refused: %s", "; ".join(result.blocked))
+                return result
+            for name, (rows, seen) in names.unmatched.items():
+                store.set_unmatched(name, seen, rows)
+            result.applied = True
+            for source in result.sources:
+                log.info("%s: %s %s", source.kind, source.counts, source.facts)
+            if result.history_problems:
+                log.warning("history: %d problems to fix in Deckhand (import continued)", result.history_problems)
+        finally:
+            if handler:
+                log.removeHandler(handler)
+                handler.close()
+    if delete_files:
+        for path in files.paths():
+            try:
+                path.unlink()
+                result.deleted.append(path.name)
+            except OSError:
+                result.notes.append(f"{path.name} could not be deleted; delete it by hand.")
+    return result
+
+
+# ---- Phase 0 form, kept for the canary test and make-demo ------------------------------------------------------------
 
 
 @dataclass
@@ -52,27 +674,6 @@ class ExportFiles:
     groups: Path
 
 
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _iso(d) -> str | None:
-    return d.isoformat() if d else None
-
-
-def _load(conn, source_type: str, path: Path, as_of: date, rows_in: int) -> int:
-    cur = conn.execute(
-        "INSERT INTO data_loads (source_type, source_file, data_as_of, loaded_at, rows_in, rows_changed) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (source_type, path.name, as_of.isoformat(), _now(), rows_in, rows_in),
-    )
-    return cur.lastrowid
-
-
-def _person(store: IdentityStore, name: str) -> str:
-    return store.resolve(name) or store.add_person(name)
-
-
 def import_exports(
     files: ExportFiles,
     identity_dir: Path,
@@ -82,167 +683,31 @@ def import_exports(
     reliable_from: date,
     log_path: Path | None = None,
 ) -> ImportSummary:
-    log = get_logger()
-    with open_identity(identity_dir) as store:
-        handler = add_file_log(log_path, store.labelled_names) if log_path else None
-        try:
-            return _run(files, store, coverage_path, identity_dir, as_of, reliable_from, log)
-        finally:
-            if handler:
-                log.removeHandler(handler)
-                handler.close()
-
-
-def _run(files, store, coverage_path, identity_dir, as_of, reliable_from, log) -> ImportSummary:
-    summary = ImportSummary()
+    """Import one of each export, keeping the files. Refuses if anything blocks."""
+    inbox = InboxFiles(files.history, files.status, files.groups, (files.schedule,))
+    result = apply_import(
+        inbox,
+        identity_dir,
+        coverage_path,
+        reliable_from=reliable_from,
+        as_of=as_of,
+        log_path=log_path,
+        delete_files=False,
+    )
+    if result.blocked:
+        raise ImportRefused("; ".join(result.blocked))
+    history, status, groups = result.source("history"), result.source("status"), result.source("groups")
     conn = open_coverage(coverage_path, identity_dir)
     try:
-        if conn.execute("SELECT count(*) FROM data_loads").fetchone()[0]:
-            raise ImportRefused("coverage.db already has data; re-import arrives in Phase 1.")
-        with conn:
-            # Groups first: the group list is the register of current people.
-            groups = parse_groups(files.groups)
-            load = _load(conn, "groups", files.groups, as_of, sum(len(m) for m in groups.values()))
-            members: dict[str, int] = {}
-            for group_no, names in sorted(groups.items()):
-                for name in names:
-                    members[_person(store, name)] = group_no
-                conn.execute(
-                    "INSERT OR IGNORE INTO group_labels (group_key, label, short_label, sort_order, valid_from) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (
-                        f"SAT-{group_no}",
-                        f"Saturday Group {group_no}",
-                        f"Sat G{group_no}",
-                        30 + group_no,
-                        as_of.isoformat(),
-                    ),
-                )
-            for pid, group_no in members.items():
-                conn.execute("INSERT OR IGNORE INTO publishers (publisher_id) VALUES (?)", (pid,))
-                conn.execute(
-                    "INSERT INTO group_membership (publisher_id, group_no, valid_from, basis, load_id) "
-                    "VALUES (?, ?, ?, 'confirmed', ?)",
-                    (pid, group_no, as_of.isoformat(), load),
-                )
-            summary.group_members = len(members)
-            log.info("groups: %d groups, %d members", len(groups), len(members))
-
-            # Maps from the status export (clean names, the 01 and R00 exclusions).
-            status = parse_status(files.status)
-            _load(conn, "status", files.status, status.generated_on or as_of, len(status.rows))
-            for row in status.rows:
-                match = _MAP_NAME.match(row.map_name)
-                conn.execute(
-                    "INSERT INTO maps (map_number, map_type, locality_type, place, map_name, in_coverage) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (
-                        row.map_number,
-                        row.map_type,
-                        match.group(1) if match else None,
-                        match.group(2) if match else None,
-                        row.map_name,
-                        int(row.in_coverage),
-                    ),
-                )
-            summary.maps = len(status.rows)
-
-            # Weekday leaders carry forward; Sunday rotates, one row per Sunday (decisions log).
-            schedule = parse_schedule(files.schedule)
-            load = _load(conn, "schedule", files.schedule, as_of, len(schedule))
-            for row in schedule:
-                pid = _person(store, row.conductor_name) if row.conductor_name else None
-                if pid:
-                    conn.execute("INSERT OR IGNORE INTO publishers (publisher_id) VALUES (?)", (pid,))
-                conn.execute(
-                    "INSERT INTO day_leaders (service_day, publisher_id, valid_from, valid_to, load_id) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (
-                        row.service_day,
-                        pid,
-                        row.on.isoformat(),
-                        row.on.isoformat() if row.service_day == "Sun" else None,
-                        load,
-                    ),
-                )
-
-            # History: unmatched names are recorded in identity.db and their rows kept without a publisher_id.
-            history = parse_history(files.history)
-            load = _load(conn, "history", files.history, as_of, len(history))
-            problems = find_problems(history, status)
-            conn.executemany(
-                "INSERT INTO history_problems (load_id, kind, row_no, map_number, check_out, check_in) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                [(load, p.kind, p.row_no, p.map_number, _iso(p.check_out), _iso(p.check_in)) for p in problems],
-            )
-            if problems:
-                log.warning("history: %d problems to fix in Deckhand (import continued)", len(problems))
-            known_maps = {r[0] for r in conn.execute("SELECT map_number FROM maps")}
-            unmatched_seen: set[str] = set()
-            for row in history:
-                if row.map_number not in known_maps:
-                    conn.execute(
-                        "INSERT INTO maps (map_number, map_name, in_coverage) VALUES (?, ?, 1)",
-                        (row.map_number, row.map_name),
-                    )
-                    known_maps.add(row.map_number)
-                pid = store.resolve(row.publisher_name) if row.publisher_name else None
-                flag = None
-                if pid is None and row.publisher_name:
-                    store.record_unmatched(row.publisher_name, row.check_out or as_of)
-                    unmatched_seen.add(row.publisher_name.casefold())
-                    summary.unmatched_rows += 1
-                    flag = "unmatched_name"
-                if pid:
-                    conn.execute("INSERT OR IGNORE INTO publishers (publisher_id) VALUES (?)", (pid,))
-                if row.date_problem or row.check_out is None:
-                    status_value, days_out, flag = "needs_review", None, "bad_date"
-                elif row.check_in is None:
-                    status_value, days_out = "out", None
-                elif row.check_in < row.check_out:
-                    status_value, days_out, flag = "needs_review", None, "check_in_before_check_out"
-                else:
-                    status_value, days_out = "returned", (row.check_in - row.check_out).days
-                group_no = members.get(pid) if pid and row.check_out and row.check_out >= reliable_from else None
-                conn.execute(
-                    "INSERT INTO assignments (map_number, publisher_id, check_out, check_in, days_out, status, "
-                    "campaign_flag, assignment_kind, group_no, group_basis, data_flag, load_id) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        row.map_number,
-                        pid,
-                        (row.check_out or as_of).isoformat(),
-                        row.check_in.isoformat() if row.check_in else None,
-                        days_out,
-                        status_value,
-                        int(row.campaign),
-                        "group" if group_no else "unknown",
-                        group_no,
-                        "assumed" if group_no else "unknown",
-                        flag,
-                        load,
-                    ),
-                )
-                summary.needs_review += status_value == "needs_review"
-            summary.assignments = len(history)
-            summary.unmatched_names = len(unmatched_seen)
-            conn.execute(
-                """
-                UPDATE publishers SET
-                    first_seen = (SELECT min(check_out) FROM assignments a
-                                  WHERE a.publisher_id = publishers.publisher_id),
-                    last_seen  = (SELECT max(check_out) FROM assignments a
-                                  WHERE a.publisher_id = publishers.publisher_id)
-                """
-            )
-            summary.publishers = conn.execute("SELECT count(*) FROM publishers").fetchone()[0]
-            log.info(
-                "history: %d rows, %d unmatched names on %d rows, %d need review",
-                summary.assignments,
-                summary.unmatched_names,
-                summary.unmatched_rows,
-                summary.needs_review,
-            )
+        publishers = conn.execute("SELECT count(*) FROM publishers").fetchone()[0]
     finally:
         conn.close()
-    return summary
+    return ImportSummary(
+        maps=status.facts["maps"],
+        assignments=history.facts["rows"],
+        publishers=publishers,
+        group_members=groups.facts["people"],
+        unmatched_names=result.unmatched_names,
+        unmatched_rows=result.unmatched_rows,
+        needs_review=history.facts["needs_review"],
+    )

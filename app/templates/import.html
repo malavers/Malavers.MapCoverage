@@ -17,8 +17,27 @@
       <h3>Get the exports into the inbox</h3>
       <p>Click <strong>Open Deckhand</strong> (top bar), download the exports as usual, then come back here.</p>
 
-      <h4 class="subhead">From Downloads</h4>
-      {% if found %}
+      <div class="card-head"><h4 class="subhead">From Downloads</h4>
+        <a class="button secondary" href="/import">Refresh</a></div>
+      {% if move_plan %}
+        <form method="post" action="/import/pickup/confirm" class="card">
+          <h4 class="subhead">Before moving</h4>
+          {% for n in move_plan.moves %}<input type="hidden" name="names" value="{{ n }}">{% endfor %}
+          {% for n in move_plan.rest %}<input type="hidden" name="binned" value="{{ n }}">{% endfor %}
+          <p>Move {{ move_plan.moves | length }} file{{ "" if move_plan.moves | length == 1 else "s" }} to the inbox.</p>
+          {% for c in move_plan.clashes %}
+            <p class="warn"><strong>{{ c.name }}</strong> is already in the inbox
+              (inbox: {{ c.inbox_modified.strftime("%d %b %H:%M") }}, incoming: {{ c.incoming_modified.strftime("%d %b %H:%M") }}).<br>
+              <label><input type="checkbox" name="replace" value="{{ c.name }}" {{ "checked" if c.incoming_newer }}>
+                Replace the inbox file</label> (untick to keep both: the incoming one gets a number)</p>
+          {% endfor %}
+          {% if move_plan.rest %}
+            <p>Send the other {{ move_plan.rest | length }} Deckhand export{{ "" if move_plan.rest | length == 1 else "s" }} in Downloads to the Recycle Bin:
+              {{ move_plan.rest | join(", ") }}.</p>
+          {% endif %}
+          <div class="buttons"><button>Finish move</button><a class="button secondary" href="/import">Cancel</a></div>
+        </form>
+      {% elif found %}
         <form method="post" action="/import/pickup">
           <table>
             <thead><tr><th></th><th>File</th><th>Export</th><th>Source</th><th class="num">Downloaded</th></tr></thead>
@@ -26,9 +45,9 @@
             {% for f in found %}
               <tr class="found-row">
                 <td><input type="checkbox" name="names" value="{{ f.name }}"
-                     {{ "checked" if f.status == "ready" }} {{ "disabled" if f.status == "other_site" }}
+                     {{ "checked" if f.name in ticked }} {{ "disabled" if f.status == "other_site" }}
                      aria-label="Move {{ f.name }}"></td>
-                <td>{{ f.name }}</td>
+                <td>{{ f.name }}{% if f.name in older %} <span class="pill none">older</span>{% endif %}</td>
                 <td>{{ labels[f.kind] }}</td>
                 <td class="source {{ f.status }}">
                   {% if f.status == "ready" %}{{ host }}
@@ -39,7 +58,11 @@
             {% endfor %}
             </tbody>
           </table>
-          <div class="buttons"><button>Move ticked to inbox</button></div>
+          <div class="buttons"><button>Move ticked, delete the rest</button>
+            <button class="secondary" formaction="/import/delete-found">Delete ticked</button></div>
+          <p class="hint">Moving also sends the unticked Deckhand exports here to the Recycle Bin (it asks first), so
+            nothing is left in Downloads. Only the newest file of each kind is ticked to start with (every weekly
+            schedule is).</p>
         </form>
       {% else %}
         <p class="empty">No exports from {{ host }} in the last {{ max_age }} days.</p>
@@ -67,21 +90,31 @@
     <span class="num">2</span>
     <div>
       <div class="card-head">
-        <h3>Waiting ({{ files | length }} file{{ "" if files | length == 1 else "s" }})</h3>
+        <h3>Inbox ({{ files | length }} file{{ "" if files | length == 1 else "s" }})</h3>
         <a class="button secondary" href="/import">Refresh</a>
       </div>
       {% if files %}
+        <form method="post">
         <table>
-          <thead><tr><th>File</th><th>Type</th><th class="num">Size</th></tr></thead>
+          <thead><tr><th></th><th>File</th><th>Export</th><th class="num">Saved</th></tr></thead>
           <tbody>
           {% for f in files %}
-            <tr><td>{{ f.name }}</td><td>{{ f.kind }}</td><td class="num">{{ f.kb }} KB</td></tr>
+            <tr><td><input type="checkbox" name="use" value="{{ f.name }}" {{ "checked" if f.name in inbox_ticked }}
+                     aria-label="Use {{ f.name }}"></td>
+              <td>{{ f.name }}{% if f.name in inbox_older %} <span class="pill none">older</span>{% endif %}</td>
+              <td>{{ labels[f.kind] if f.kind else "Not an export" }}</td>
+              <td class="num">{{ f.modified.strftime("%d %b %H:%M") }}</td></tr>
           {% endfor %}
           </tbody>
         </table>
-        <form method="post"><div class="buttons"><button formaction="/import/check">Check files</button>
-          <button formaction="/import/explore-campaigns" class="secondary">Campaign evaluation</button></div></form>
-        <p class="definition">Checking reads the files and reports their layout and any data problems. It changes nothing.</p>
+        <div class="buttons"><button formaction="/import/preview">Preview import of ticked</button>
+          <button formaction="/import/check" class="secondary">Check ticked</button>
+          <button formaction="/import/inbox-delete" class="secondary">Delete ticked</button>
+          <button formaction="/import/explore-campaigns" class="secondary">Campaign evaluation</button></div>
+        </form>
+        <p class="definition">Tick the files to use. Checking reads them and reports their layout and any data problems;
+          it changes nothing. After an import the inbox is cleared: imported files are deleted, the rest go to the
+          Recycle Bin.</p>
       {% else %}
         <p class="empty">Nothing waiting. Save the exports in the folder above, then press Refresh.</p>
       {% endif %}
@@ -100,14 +133,17 @@
          paste it into the Claude chat. People show only as Name-A, Name-B or shapes such as "2 words"; if you see a
          real name, don't paste it, just say what kind of thing leaked.</p>
       {% if problems %}
-      <p class="warn">The map history has {{ problems | length }} problem{{ "s" if problems | length != 1 }}. Fixing
-         them in Deckhand and re-exporting the map history gives better numbers. You can still import now: reports
-         will carry a warning until a clean re-export arrives.</p>
+      {% set red = problems | selectattr("severity", "equalto", "red") | list %}
+      {% set yellow = problems | selectattr("severity", "equalto", "yellow") | list %}
+      {% if red %}<p class="alert bad">{{ red | length }} red: not used in the numbers until fixed in Deckhand and
+         re-exported. You can still import now; reports carry a warning until then.</p>{% endif %}
+      {% if yellow %}<p class="warn">{{ yellow | length }} yellow: used, with the assumption shown. Fixing them is
+         optional.</p>{% endif %}
       <table class="problems">
         <thead><tr><th>Map</th><th>Name</th><th>Check-out</th><th>Check-in</th><th>Row</th><th>What to fix</th></tr></thead>
         <tbody>
-        {% for p in problems %}
-          <tr><td>{{ p.map_number }}</td><td>{{ p.map_name }}</td>
+        {% for p in problems | sort(attribute="severity") %}
+          <tr class="problem-{{ p.severity }}"><td class="map-no">{{ p.map_number }}</td><td>{{ p.map_name }}</td>
               <td>{{ p.check_out | nice_date if p.check_out else "blank" }}</td>
               <td>{{ p.check_in | nice_date if p.check_in else "blank" }}</td>
               <td>{{ p.row_no }}</td><td>{{ p.fix }}</td></tr>
@@ -128,14 +164,51 @@
   </section>
   {% endif %}
 
-  <section class="card step-section later">
+  {% set words = {
+    "added": "new", "returned": "returned", "changed": "corrected", "removed": "removed",
+    "new_maps": "new maps", "renamed": "renamed", "changed_state": "changed in or out",
+    "new_days": "new days", "changed_days": "changed days",
+    "joined": "joined", "moved": "moved group", "left": "left"} %}
+  <section class="card step-section" id="import-step">
     <span class="num">{{ 4 if check else 3 }}</span>
     <div>
-      <h3>Import</h3>
+      <h3>{{ "Imported" if preview and preview.applied else "Import" }}</h3>
+      {% if not preview %}
       <p>Preview exactly what will change, then import. The raw files are deleted once the import is confirmed.
          The app does this on its own: no AI involved.</p>
-      <div class="buttons"><button disabled>Preview import</button></div>
-      <p class="definition">Coming in Phase 1, once the importer matches your real files.</p>
+      <p class="muted">Tick files in the inbox above, then <strong>Preview import of ticked</strong>.</p>
+      {% else %}
+      <div class="stack">
+        {% for s in preview.sources %}
+        <div class="card import-source">
+          <div class="card-head"><strong>{{ s.label }}</strong>
+            <span class="muted">{% if s.kind == "schedule" %}{{ s.files | length }} file{{ "" if s.files | length == 1 else "s" }}, to {% else %}as of {% endif %}{{ s.as_of | nice_date }}</span></div>
+          <p>
+          {% if s.changed %}
+            {% for key, n in s.counts.items() if n %}{{ n }} {{ words[key] }}{{ ", " if not loop.last }}{% endfor %}
+          {% else %}No changes; data as of moves on.{% endif %}
+          </p>
+          {% if s.facts.handovers %}<p class="muted">{{ s.facts.handovers }} handover{{ "" if s.facts.handovers == 1 else "s" }}: the map passed to another leader mid-way (same-day check-in and check-out), counted as one working.</p>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% if preview.history_problems %}<p class="alert bad">{{ preview.history_problems }} red history problem{{ "" if preview.history_problems == 1 else "s" }}: those rows are not used until fixed in Deckhand (the import still runs). Check ticked lists them.</p>{% endif %}
+      {% if preview.history_assumed %}<p class="warn">{{ preview.history_assumed }} yellow: used with an assumption (handover, or a duplicate copy ignored). Fixing is optional.</p>{% endif %}
+      {% if preview.unmatched_names %}<p class="warn">{{ preview.unmatched_names }} name{{ "" if preview.unmatched_names == 1 else "s" }} in the history not matched to a group member ({{ preview.unmatched_rows }} rows). The rows are kept; matching them comes next.</p>{% endif %}
+      {% if preview.pending %}<p class="alert info">{{ preview.pending }} map{{ "" if preview.pending == 1 else "s" }} pending: checked out after the history was downloaded.</p>{% endif %}
+      {% if preview.new_people %}<p class="muted">{{ preview.new_people }} new {{ "person" if preview.new_people == 1 else "people" }} from the groups page or schedules.</p>{% endif %}
+      {% for note in preview.notes %}<p class="muted">{{ note }}</p>{% endfor %}
+      {% if preview.applied %}
+        <p class="ok">Imported. {% if preview.deleted %}Deleted from the inbox: {{ preview.deleted | join(", ") }}.{% endif %}
+          {% if preview.cleared %}Also sent to the Recycle Bin (not used): {{ preview.cleared | join(", ") }}.{% endif %}</p>
+      {% else %}
+        <p>The files used are deleted after the import; anything else in the inbox goes to the Recycle Bin.</p>
+        <form method="post"><input type="hidden" name="fingerprint" value="{{ fingerprint }}">
+          {% for n in use %}<input type="hidden" name="use" value="{{ n }}">{% endfor %}
+          <div class="buttons"><button formaction="/import/apply">Import</button>
+          <a class="button secondary" href="/import">Cancel</a></div></form>
+      {% endif %}
+      {% endif %}
     </div>
   </section>
 </div>
