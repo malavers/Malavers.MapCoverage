@@ -24,6 +24,7 @@ class Freshness:
     db_exists: bool
     sources: list[SourceFreshness]
     demo_as_of: date | None = None  # set when the db was built by make-demo
+    history_problems: int = 0  # problems in the latest history load: reports carry a warning while > 0
 
     @property
     def overall(self) -> date | None:
@@ -50,6 +51,15 @@ def read_freshness(db_path: Path, limit_days: int, today: date | None = None) ->
                 "SELECT source_type, max(data_as_of), max(loaded_at) FROM data_loads GROUP BY source_type"
             )
         }
+        has_problems = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'history_problems'").fetchone()
+        problems = (
+            conn.execute(
+                "SELECT count(*) FROM history_problems WHERE load_id = "
+                "(SELECT max(load_id) FROM data_loads WHERE source_type = 'history')"
+            ).fetchone()[0]
+            if has_problems
+            else 0
+        )
     finally:
         conn.close()
     sources = []
@@ -59,4 +69,4 @@ def read_freshness(db_path: Path, limit_days: int, today: date | None = None) ->
         stale = as_of is None or (today - as_of).days > limit_days
         sources.append(SourceFreshness(source_type, label, as_of, loaded_at, stale))
     demo = rows.get("demo", (None, None))[0]
-    return Freshness(True, sources, date.fromisoformat(demo) if demo else None)
+    return Freshness(True, sources, date.fromisoformat(demo) if demo else None, problems)

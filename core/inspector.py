@@ -27,7 +27,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 from openpyxl import load_workbook
 
-from core.ingest import groups_html, history, schedule, status
+from core.ingest import groups_html, history, history_checks, schedule, status
 from core.ingest.common import FormatError, parse_dmy
 
 PERSON_COLUMNS = {"Publisher", "Assigned", "Conductor"}
@@ -44,7 +44,7 @@ SAFE_WORDS = {
     "territories", "service", "field", "week", "weekly", "meeting", "meetings", "for", "of", "the", "and", "status",
     "am", "pm", "page", "total", "list", "assignments", "publisher", "publishers",
 }  # fmt: skip
-_GENERATED = re.compile(r"^Report Generated:\s*\d{1,2}/\d{1,2}/\d{4}(\s+\d{1,2}:\d{2}(\s*[AP]M)?)?\s*$", re.I)
+_GENERATED = re.compile(r"^Report Generated:\s*\d{1,2}/\d{1,2}/\d{4}(\s+\d{1,2}:\d{2}(:\d{2})?(\s*[AP]M)?)?\s*$", re.I)
 _DMY_TEXT = re.compile(r"^\s*\d{1,2}/\d{1,2}/\d{4}")
 _BRACKET = re.compile(r"\[[^\]]{1,30}\]")
 SAMPLE_ROWS = 3
@@ -265,7 +265,7 @@ def inspect_workbook(path: Path, masker: Masker) -> tuple[str, list[str]]:
         if missing:
             lines.append(f"    MISSING expected headings: {', '.join(missing)}")
         body = [r for r in rows[header + 1 :] if any(_cell_kind(c) != "blank" for c in r)]
-        footer = [r for r in body if r and isinstance(r[0], str) and r[0].strip().startswith("Report Generated")]
+        footer = [r for r in body if any(isinstance(c, str) and c.strip().startswith("Report Generated") for c in r)]
         data = [r for r in body if r not in footer]
         lines.append(f"    data rows: {len(data)}, footer rows: {len(footer)}")
         for r in footer:
@@ -308,6 +308,16 @@ def inspect_html(path: Path, masker: Masker) -> tuple[str, list[str]]:
     lines.append(f"  'Group N' texts found: {len(group_nodes)}")
     for s in group_nodes[:8]:
         lines.append(f"    {s.strip()} in {_path(s.parent)}")
+    labels = groups_html.group_labels(soup)
+    ids = {id(el) for _, el in labels}
+    for number, label in labels[:8]:  # where the names sit: element paths and shapes only, never the text
+        block = groups_html.group_block(label, ids)
+        items = groups_html.block_items(block, label)
+        lines.append(f"    Group {number} block: {_path(block)}; text items after the label: {len(items)}")
+        by_path = Counter(_path(el) for el, _ in items)
+        for where, n in by_path.most_common(6):
+            shapes = Counter(person_shape(t) for el, t in items if _path(el) == where)
+            lines.append(f"      {n} in {where}: " + "; ".join(f"{s} {c}" for s, c in shapes.most_common(4)))
     try:
         groups = groups_html.parse_groups(path)
     except FormatError as exc:
@@ -396,6 +406,10 @@ def checks(kind: str, path: Path, found: dict) -> list[str]:
     return []
 
 
+def _d(day: date | None) -> str:
+    return f"{day:%d/%m/%Y}" if day else "blank"
+
+
 def cross_checks(found: dict) -> list[str]:
     if "history" not in found or "status" not in found:
         return []
@@ -406,7 +420,18 @@ def cross_checks(found: dict) -> list[str]:
     rows = found["status"].rows
     pending = sum(1 for r in rows if r.is_out and r.check_out and r.check_out > latest.get(r.map_number, date.min))
     not_in_history = sorted(r.map_number for r in rows if r.in_coverage and r.map_number not in latest)
-    return [
+    problems = history_checks.find_problems(found["history"], found["status"])
+    kinds = Counter(p.kind for p in problems)
+    lines = [f"history problems (fix in Deckhand, then re-export): {len(problems)}"]
+    lines += [f"  {kind} {n}" for kind, n in kinds.most_common()]
+    lines += [
+        f"  {p.kind}: map {p.map_number}, row {p.row_no}, out {_d(p.check_out)}, in {_d(p.check_in)}"
+        + (f", next row {p.next_row}{' (campaign)' if p.next_campaign else ''}" if p.next_row else "")
+        for p in problems[:30]
+    ]
+    if len(problems) > 30:
+        lines.append(f"  (+{len(problems) - 30} more on the Import screen)")
+    return lines + [
         "history vs status:",
         f"  maps out with a check-out newer than the history (pending): {pending}",
         f"  status maps never in the history: {', '.join(not_in_history) or 'none'}",

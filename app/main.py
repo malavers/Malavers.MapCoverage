@@ -23,6 +23,7 @@ from core import edge, pickup, window_layout
 from core.config import Config, load_config
 from core.freshness import read_freshness
 from core.ingest.detect import LABELS
+from core.ingest.history_checks import folder_problems
 from core.inspector import inspect_paths
 from core.settings import AppSettings, SettingsError, check_url, load_settings, save_settings
 from core.vault import CONFLICT, LOCAL_CHANGED, Vault, VaultError
@@ -208,7 +209,12 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         return vault_page(request, message="Opened. This laptop now has the vault's data.")
 
     def import_page(
-        request: Request, *, check: str | None = None, error: str | None = None, message: str | None = None
+        request: Request,
+        *,
+        check: str | None = None,
+        problems: list | None = None,
+        error: str | None = None,
+        message: str | None = None,
     ):
         settings = app_settings()
         folder, folder_source = downloads_dir(settings)
@@ -220,6 +226,7 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             inbox=cfg.inbox_dir,
             files=[] if cfg.is_demo else inbox_files(),
             check=check,
+            problems=problems,
             error=error,
             message=message,
             downloads=folder,
@@ -322,7 +329,15 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             return import_page(request, error="Demo mode does not read the inbox.")
         if not inbox_files():
             return import_page(request, error="The inbox is empty. Open the folder and save the exports there.")
-        return import_page(request, check=inspect_paths([cfg.inbox_dir]))
+        return import_page(request, check=inspect_paths([cfg.inbox_dir]), problems=folder_problems(cfg.inbox_dir))
+
+    @app.post("/import/explore-campaigns", response_class=HTMLResponse)
+    def import_explore_campaigns(request: Request):
+        if cfg.is_demo:
+            return import_page(request, error="Demo mode does not read the inbox.")
+        from core.explore_campaigns import run as explore_campaigns
+
+        return import_page(request, check=explore_campaigns(cfg.inbox_dir))
 
     # ---- close: both Edge windows and the app, one click (decisions log) -------------------------------------------
 

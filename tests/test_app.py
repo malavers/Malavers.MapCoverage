@@ -166,6 +166,7 @@ def test_import_screen_lists_and_checks_the_inbox(cfg, monkeypatch):
     assert "Waiting (4 files)" in page and "Maps_Export.xlsx" in page
     page = client.post("/import/check").text
     assert "looks like: history" in page and "Name-A" in page and 'id="copy"' in page
+    assert "The map history has 4 problems" in page and "Check-in is before check-out" in page  # planted faults
     for name in CANARY_NAMES:
         assert name not in page
 

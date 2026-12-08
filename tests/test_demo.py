@@ -75,7 +75,7 @@ def test_exports_have_the_briefed_layout(world, tmp_path: Path):
     assert all(isinstance(r[3], str) and r[3].count("/") == 2 for r in rows[2:])
 
     status = list(load_workbook(files["status"])["Maps"].iter_rows(values_only=True))
-    assert status[1][0] == "Map No." and status[-1][0].startswith("Report Generated:")
+    assert status[1][0] == "Map No." and status[-1][1].startswith("Report Generated:")
     assert len(status) - 3 == 70
     pending_row = next(r for r in status if r[0] == world.pending.map_number)
     assert pending_row[5] == "X" and pending_row[7] == dmy(world.pending.check_out)

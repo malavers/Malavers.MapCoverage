@@ -87,3 +87,39 @@ def test_log_lines_with_a_known_name_are_withheld(tmp_path: Path):
     text = log_path.read_text(encoding="utf-8")
     assert "zzyzx" not in text.lower()
     assert text.count("withheld") == 2 and "history: 12 rows" in text
+
+
+# ---- layouts confirmed on the real exports (8 December 2026) -------------------------------------------------------
+
+
+def test_schedule_dates_written_out_in_words():
+    from datetime import date
+
+    import pytest
+
+    from core.ingest.common import FormatError, parse_long_date
+
+    assert parse_long_date("2 November 2026") == date(2026, 11, 2)
+    assert parse_long_date("16 december 2026") == date(2026, 12, 16)
+    assert parse_long_date("2/11/2026") == date(2026, 11, 2)
+    assert parse_long_date("") is None
+    with pytest.raises(FormatError):
+        parse_long_date("2 Novembre 2026")
+
+
+def test_groups_labels_in_spans_not_headings(tmp_path):
+    from core.ingest.groups_html import parse_groups
+
+    page = tmp_path / "g.html"
+    page.write_text(
+        "<html><body><nav><span>Group 9 menu</span></nav>"
+        + "".join(
+            f'<div class="container"><div class="row"><div class="col"><span class="fw-bold">Group {g}</span></div>'
+            f'</div><div class="row"><span>Pat Example{g} [Servant]</span></div>'
+            f'<div class="row"><span>Lee Sample{g}</span><svg><text>x</text></svg></div></div>'
+            for g in (1, 2)
+        )
+        + "</body></html>",
+        encoding="utf-8",
+    )
+    assert parse_groups(page) == {1: ["Pat Example1", "Lee Sample1"], 2: ["Pat Example2", "Lee Sample2"]}

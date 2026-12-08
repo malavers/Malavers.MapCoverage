@@ -42,8 +42,9 @@ def parse_status(path: Path) -> StatusExport:
     out, generated = [], None
     for row in rows[header_row + 1 :]:
         first = text(row[0]) if row else ""
-        if first.startswith("Report Generated"):
-            match = _GENERATED.search(first)
+        footer = next((text(c) for c in row if text(c).startswith("Report Generated")), None)
+        if footer is not None:  # real export: in the Map Type column, Map No. blank (8 December 2026)
+            match = _GENERATED.search(footer)
             generated = parse_dmy(match.group(1)) if match else None
             break
         if not first:

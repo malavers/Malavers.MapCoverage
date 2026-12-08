@@ -18,6 +18,7 @@ from core.db import open_coverage
 from core.identity import IdentityStore, open_identity
 from core.ingest.groups_html import parse_groups
 from core.ingest.history import parse_history
+from core.ingest.history_checks import find_problems
 from core.ingest.schedule import parse_schedule
 from core.ingest.status import parse_status
 from core.logs import add_file_log, get_logger
@@ -53,6 +54,10 @@ class ExportFiles:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _iso(d) -> str | None:
+    return d.isoformat() if d else None
 
 
 def _load(conn, source_type: str, path: Path, as_of: date, rows_in: int) -> int:
@@ -164,6 +169,14 @@ def _run(files, store, coverage_path, identity_dir, as_of, reliable_from, log) -
             # History: unmatched names are recorded in identity.db and their rows kept without a publisher_id.
             history = parse_history(files.history)
             load = _load(conn, "history", files.history, as_of, len(history))
+            problems = find_problems(history, status)
+            conn.executemany(
+                "INSERT INTO history_problems (load_id, kind, row_no, map_number, check_out, check_in) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [(load, p.kind, p.row_no, p.map_number, _iso(p.check_out), _iso(p.check_in)) for p in problems],
+            )
+            if problems:
+                log.warning("history: %d problems to fix in Deckhand (import continued)", len(problems))
             known_maps = {r[0] for r in conn.execute("SELECT map_number FROM maps")}
             unmatched_seen: set[str] = set()
             for row in history:

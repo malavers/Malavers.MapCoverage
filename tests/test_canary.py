@@ -76,6 +76,18 @@ def test_import_really_ran(run):
     assert summary.needs_review >= 3
 
 
+def test_history_problems_stored_and_warned(run):
+    import sqlite3
+
+    from core.freshness import read_freshness
+
+    conn = sqlite3.connect(run["coverage"])
+    kinds = sorted(r[0] for r in conn.execute("SELECT kind FROM history_problems"))
+    conn.close()
+    assert kinds == ["backwards", "backwards", "backwards", "duplicate"]  # planted faults; the import still ran
+    assert read_freshness(Path(run["coverage"]), 30).history_problems == 4
+
+
 def test_no_name_anywhere_on_the_project_side(run):
     result = scan([run["project"]], run["names"])
     assert result.errors == []

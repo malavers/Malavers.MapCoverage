@@ -78,30 +78,43 @@ update this file at each `/end`.
   unsaved changes. The start shortcut opens the app in its own Edge window in the Settings profile; its console
   pauses only on errors. **Michael confirmed** Close and the profile work on his setup. 148 tests pass.
 
+- **8 December, later: first real exports checked; history problems; campaign evaluation** (decisions log, nine rows
+  of this date). Michael ran **Check files** on the real exports (map history, map status, weekly schedules, groups
+  page). Parsers fitted: schedule dates in words, status footer in the Map Type column, groups labels in spans; all
+  four kinds now parse, and the synthetic exports copy the real layouts. **History problems** (`history_checks.py`):
+  listed name-free on the Import screen and in `inspect`; the import warns but runs (Michael chose warn); stored per
+  load (migration 0002), Home shows a warning. Michael found the first overlaps were campaign lending, so regular and
+  campaign check-outs are now checked as separate streams. **Campaigns:** `explore-campaigns` (and an Import button,
+  Campaign evaluation) evaluated them name-free on the real history. Decided: two values for coverage (without and
+  with campaigns), per-map campaign reach, maps missed by recent campaigns, campaigns stored as records with three
+  shapes (month, weeks, to an event) that the app suggests from the data and Michael confirms; no durations, no people
+  or group figures for past campaigns. Circuit overseer visits are entered in the app. 157 tests pass.
+  **Untested:** the second-stream overlap rule and the Home warning on real data (no real import yet). Michael is
+  correcting flagged history entries in Deckhand.
+
 ## What's next
 
-1. **Michael** (3 min): **Settings**: choose the Edge profile used for
-   Deckhand (Profile 9) and save. Set that Edge profile's download location to a local folder (not OneDrive).
-2. **Michael** (10 min): **Open Deckhand** (sidebar), download map history, map status (`Maps_Export.xlsx`), the
-   weekly schedules and save the groups page; **Import**: move the ticked files, then **Check files**, look it over,
-   **Copy** and paste it to Claude. (Earlier exports may already sit in `private\inbox\`; Claude cannot check.)
-3. **Claude**: from that check, fit the parsers to the real layouts (stop and ask where they differ from the brief,
-   record answers in the decisions log); then the import itself: preview what changes, import, delete raw files once
-   confirmed, diff-based re-import, data checks, pending detection, multi-file schedule import, unmatched names on
-   the Import screen. Route make-demo through the real importer. Confirm whether the groups page shows "source
-   unknown" and adjust the pick-up if needed.
-4. **Michael** (2 min): create the Bitwarden item: username `Map Coverage vault`, website `http://127.0.0.1:8000`,
+1. **Michael** (15 min): finish correcting the flagged history entries in Deckhand, re-export the map history into
+   the inbox, **Check files**, and paste the "history problems" section. Also confirm the group sizes the check shows
+   match the real groups, and say what the third role tag on the groups page is (it was masked).
+2. **Michael** (10 min): export the weekly schedules for the past 12 months (only one past week is in the inbox so
+   far; they give past Sunday leaders).
+3. **Claude**: the import itself: preview what changes, import, delete raw files once confirmed, diff-based re-import,
+   data checks, pending detection, multi-file schedule import, unmatched names on the Import screen. Route make-demo
+   through the real importer. Restart needed after app changes: say so each time.
+4. **Claude**, after the import: campaigns screen (suggestions from the 14-day grouping snapped to a month or whole
+   weeks; confirm, merge, split, rename, delete, add; three shapes), "check the Campaign tick" history problem, two
+   values for coverage, per-map campaign reach, maps missed by recent campaigns. Circuit overseer visits screen.
+   Ask for a mock-up choice before each screen.
+5. **Michael** (2 min): create the Bitwarden item: username `Map Coverage vault`, website `http://127.0.0.1:8000`,
    a generated passphrase of 12+ characters (needed for the first vault save).
-5. **Michael** (1 min each): confirm the date the current groups started (`group_reliable_from`, default
+6. **Michael** (1 min each): confirm the date the current groups started (`group_reliable_from`, default
    2025-12-07); confirm the business account is a collaborator on the GitHub repo; say whether the map exports come
-   from Deckhand too (if another site, its terms need checking and the pick-up needs that host).
-8. **Claude** (Michael's notes, end of 7 December): **reconnect prompts.** If Open Deckhand can't reach a valid
-   Deckhand address (site moved, no answer, not https), or can't find or use the saved Edge profile (deleted,
-   renamed, other laptop), the app says so plainly and takes him to a screen to fix it: re-point the address, pick
-   the profile again, then retry. Show it on Open Deckhand and on start-up when settings are missing or stale. Ask
-   for a mock-up choice before building.
-9. **Claude**, at each phase boundary: **re-evaluate whether Python is still the right language** for the app as it
-   grows (brief section 12 and open items). A short written comparison against what the next phase needs, with a
-   recommendation; no switch without Michael's decision.
-7. **Michael**, once real data is imported: **Save to vault**; on the other laptop `pip install -e ".[dev]"`, then
-   the start shortcut (and Settings there, since settings are per laptop).
+   from Deckhand too.
+7. **Claude** (Michael's notes, 7 December): **reconnect prompts** when the Deckhand address or the saved Edge
+   profile no longer works; mock-up choice before building.
+8. **Claude**, at each phase boundary: **re-evaluate whether Python is still the right language** (brief section 14).
+9. **Open, Michael to decide later:** which data may be added or edited in the app beyond circuit overseer visits and
+   campaigns; how to mark weeks with merged groups or all groups combined.
+10. **Michael**, once real data is imported: **Save to vault**; on the other laptop `pip install -e ".[dev]"` (new
+   command `explore-campaigns`), then the start shortcut and Settings there.

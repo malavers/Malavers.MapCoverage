@@ -79,7 +79,8 @@
           {% endfor %}
           </tbody>
         </table>
-        <form method="post" action="/import/check"><div class="buttons"><button>Check files</button></div></form>
+        <form method="post"><div class="buttons"><button formaction="/import/check">Check files</button>
+          <button formaction="/import/explore-campaigns" class="secondary">Campaign evaluation</button></div></form>
         <p class="definition">Checking reads the files and reports their layout and any data problems. It changes nothing.</p>
       {% else %}
         <p class="empty">Nothing waiting. Save the exports in the folder above, then press Refresh.</p>
@@ -98,6 +99,24 @@
       <p>While the importer is being built, Claude needs this to fit it to your files: look it over, then Copy and
          paste it into the Claude chat. People show only as Name-A, Name-B or shapes such as "2 words"; if you see a
          real name, don't paste it, just say what kind of thing leaked.</p>
+      {% if problems %}
+      <p class="warn">The map history has {{ problems | length }} problem{{ "s" if problems | length != 1 }}. Fixing
+         them in Deckhand and re-exporting the map history gives better numbers. You can still import now: reports
+         will carry a warning until a clean re-export arrives.</p>
+      <table class="problems">
+        <thead><tr><th>Map</th><th>Name</th><th>Check-out</th><th>Check-in</th><th>Row</th><th>What to fix</th></tr></thead>
+        <tbody>
+        {% for p in problems %}
+          <tr><td>{{ p.map_number }}</td><td>{{ p.map_name }}</td>
+              <td>{{ p.check_out | nice_date if p.check_out else "blank" }}</td>
+              <td>{{ p.check_in | nice_date if p.check_in else "blank" }}</td>
+              <td>{{ p.row_no }}</td><td>{{ p.fix }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% elif problems is not none %}
+      <p class="ok">No problems found in the map history.</p>
+      {% endif %}
       <pre class="check" id="check">{{ check }}</pre>
       <script>
         document.getElementById("copy").addEventListener("click", async (e) => {

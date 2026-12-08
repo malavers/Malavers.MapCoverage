@@ -98,10 +98,30 @@ def write_status(world: World, folder: Path) -> Path:
                 dmy(check_in),
             ]
         )
-    ws.append([f"Report Generated: {dmy(world.as_of)} 9:14 AM"])
+    ws.append(["", f"Report Generated: {dmy(world.as_of)} 2:33:14 am"])  # as in the real export
     path = folder / STATUS_FILE
     wb.save(path)
     return path
+
+
+_MONTH_NAMES = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
+
+def _long(d: date) -> str:
+    return f"{d.day} {_MONTH_NAMES[d.month - 1]} {d.year}"  # '2 November 2026', as in the real export
 
 
 def write_schedule(world: World, folder: Path) -> Path:
@@ -109,16 +129,16 @@ def write_schedule(world: World, folder: Path) -> Path:
     offsets = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sun": 6}  # no Saturday row
     wb = Workbook()
     ws = wb.active
-    ws.title = "Schedule"
+    ws.title = "Field Service Schedule"
     ws.append(["Day", "Date", "Time", "Description", "Conductor"])
     for day, offset in offsets.items():
         leader = world.leaders.get(day)
         ws.append(
             [
                 _DAY_NAMES[day],
-                dmy(date.fromordinal(monday + offset)),
-                "9:30 AM",
-                "Meeting for field service",
+                _long(date.fromordinal(monday + offset)),
+                "9:00",
+                "Field Service",
                 world.person(leader).name if leader is not None else "",
             ]
         )
@@ -130,11 +150,16 @@ def write_schedule(world: World, folder: Path) -> Path:
 def write_groups(world: World, folder: Path) -> Path:
     parts = ["<!DOCTYPE html>", "<html><head><title>Groups</title></head><body>", "<h1>Groups</h1>"]
     for group_no in world.group_numbers:
-        parts.append(f'<div class="group"><h2>Group {group_no}</h2><ul>')
+        # Like the real page (8 December 2026): the label is a bold span, not a heading.
+        parts.append('<div class="container h-100 bg-secondary-shade"><div class="row">')
+        parts.append(
+            f'<div class="col text-primary pt-2 mb-0 large-x"><span class="d-block text-truncate fw-bold">'
+            f"Group {group_no}</span></div></div>"
+        )
         for i, p in enumerate(q for q in world.people if q.group_no == group_no):
             tag = f" {_ROLE_TAGS[i % len(_ROLE_TAGS)]}" if i % 3 == 0 else ""
-            parts.append(f"<li>{p.name}{tag}</li>")
-        parts.append("</ul></div>")
+            parts.append(f'<div class="row"><div class="col"><span>{p.name}{tag}</span></div></div>')
+        parts.append("</div>")
     parts.append("</body></html>")
     path = folder / GROUPS_FILE
     path.write_text("\n".join(parts), encoding="utf-8")

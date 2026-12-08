@@ -30,6 +30,43 @@ def parse_dmy(value: object) -> date | None:
     return date(year, month, day)
 
 
+_MONTHS = {
+    m: i
+    for i, m in enumerate(
+        [
+            "january",
+            "february",
+            "march",
+            "april",
+            "may",
+            "june",
+            "july",
+            "august",
+            "september",
+            "october",
+            "november",
+            "december",
+        ],
+        start=1,
+    )
+}
+_DAY_MONTH_YEAR = re.compile(r"^\s*(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*$")
+
+
+def parse_long_date(value: object) -> date | None:
+    """'2 November 2026' (the weekly schedule export), or d/m/yyyy, or an Excel date cell. Blank gives None."""
+    match = _DAY_MONTH_YEAR.match(value) if isinstance(value, str) else None
+    if match is None:
+        try:
+            return parse_dmy(value)
+        except FormatError:
+            raise FormatError("a date cell is not 'd Month yyyy' or d/m/yyyy") from None
+    month = _MONTHS.get(match.group(2).lower())
+    if month is None:
+        raise FormatError("a date cell has an unknown month name")
+    return date(int(match.group(3)), month, int(match.group(1)))
+
+
 def read_sheet(path: Path, sheet: str | None) -> list[tuple]:
     wb = load_workbook(path, read_only=True, data_only=True)
     try:

@@ -34,7 +34,7 @@ def test_reports_each_file_kind_headings_and_checks(demo):
     _, _, output = demo
     assert "looks like: history" in output and "looks like: status" in output and "looks like: schedule" in output
     assert "headings on row 2: Number | Name | Publisher | Check-out | Check-in | Campaign" in output
-    assert "footer: Report Generated: 5/12/2026 9:14 AM" in output
+    assert "footer: Report Generated: 5/12/2026 2:33:14 am" in output
     assert "people column:" in output and "Name-A" in output
     assert "parser: 5 groups" in output and "[Servant]" in output
     assert "check-in before check-out" in output
