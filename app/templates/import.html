@@ -440,6 +440,7 @@
     two.querySelector(".when").textContent = ready ? "decided" : `${open.length} to decide`;
     two.classList.toggle("done", ready); two.classList.toggle("now", !ready);
     three.classList.toggle("now", ready); three.querySelector(".when").textContent = ready ? "ready" : "after review";
+    $("#stage-3").classList.toggle("waiting", !ready);  // the card itself, not only the stage bar
   }
   document.addEventListener("change", update);
   update();

@@ -196,21 +196,28 @@ update this file at each `/end`.
   remembered and collapsed. **Untested on real data:** the whole new Import page, name choices, row decisions,
   moving back. **The real map history has not been re-imported since the name choices.**
 
+- **9 December, later: first real import through the new Import page** (groups, several weekly schedules, status,
+  history). Michael found one problem: the stage 3 card stayed faded after every
+  card was decided (the button worked; only the stage bar was updated). Fixed: `update()` in `import.html` now
+  toggles `waiting` on `#stage-3`. Page review: Michael says all four stages are reasonable; he will use it for a
+  while and give feedback later. History reported hundreds of rows changed and none added: most likely rows stored without a person
+  before name matching existed now getting one (changed = person, role, campaign, check-in or status differs; map
+  renames do not count). **Check on the next history import:** changed should be small.
+
 ## What's next
 
-1. **Michael, next** (15 min): restart the app, download the map history and map status, **Move to inbox and
-   preview**, decide each Review card (yellow, red, Names to match: the CO's title is "Role: CO"), Import, Save to
-   vault. Note anything unclear. Optional: paste the Copy summary for Claude (counts only).
-2. **Michael and Claude, next session: full review of the Import page** from that real import (brief rule: every
-   page design gets a full review after it is built). Fix what it finds before moving on.
+1. **Michael, now** (2 min): **Save to vault** after the 9 December import (the vault file hasn't changed since
+   8 December), then commit and push it (or run `/end` again).
+2. **Michael, ongoing:** use the Import page and bring feedback; tell Claude if a history import again reports
+   hundreds of rows changed.
 3. **Claude, later: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
    make-demo through the real importer.
 4. **Claude, later: Campaigns screen** (suggestions from the 14-day grouping snapped to a month or whole weeks;
    confirm, merge, split, rename, delete, add; three shapes), "check the Campaign tick" history problem, two values
    for coverage, per-map campaign reach, maps missed by recent campaigns, CO visits screen; then the
    first coverage numbers (leave out `needs_review` rows; join handovers into one working). Mock-up before each screen.
-5. **Michael, next session or later** (10 min): export the weekly schedules for the past 12 months (past Sunday
-   leaders), then import them (several at once is fine).
+5. **Michael, next session or later** (10 min): export the rest of the weekly schedules for the past 12 months
+   (past Sunday leaders; some imported 9 December), then import them (several at once is fine).
 6. **Michael, later**: set up the other laptop: `pip install -e ".[dev]"`, start shortcut (the vault restores the
    data with the Bitwarden passphrase), then Settings (Edge profile, Deckhand address).
 7. **Michael, later** (1 min): the date the current groups started (`group_reliable_from`, now 2025-12-07).
