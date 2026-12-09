@@ -172,23 +172,27 @@ update this file at each `/end`.
 1. **Michael, next** (10 min): restart the app (new route), open Import, make the choices under **Names to match**
    (the CO's title: "Role: CO"), Save choices, then download and import the map history again so they
    apply. Then Save to vault. The Copy summary should show fewer unmatched names.
-2. **Claude, next session: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
+2. **Claude, next: Import page flow** (decisions log, "Import page flow"; mock-up chosen, all recommendations):
+   stages 1 Get exports (1.1 Open Deckhand and download, 1.2 Move to inbox; export table with needed-when), 2 Preview
+   (automatic), 3 Review (3.1 problems, 3.2 Names to match, choices apply to this import), 4 Import, 5 Save to vault;
+   sticky clickable stage bar; Tools row. Then a **full review with Michael**.
+3. **Claude, later: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
    make-demo through the real importer.
-3. **Claude, later: Campaigns screen** (suggestions from the 14-day grouping snapped to a month or whole weeks;
+4. **Claude, later: Campaigns screen** (suggestions from the 14-day grouping snapped to a month or whole weeks;
    confirm, merge, split, rename, delete, add; three shapes), "check the Campaign tick" history problem, two values
    for coverage, per-map campaign reach, maps missed by recent campaigns, CO visits screen; then the
    first coverage numbers (leave out `needs_review` rows; join handovers into one working). Mock-up before each screen.
-4. **Michael, next session or later** (10 min): export the weekly schedules for the past 12 months (past Sunday
+5. **Michael, next session or later** (10 min): export the weekly schedules for the past 12 months (past Sunday
    leaders), then import them (several at once is fine).
-5. **Michael, later**: set up the other laptop: `pip install -e ".[dev]"`, start shortcut (the vault restores the
+6. **Michael, later**: set up the other laptop: `pip install -e ".[dev]"`, start shortcut (the vault restores the
    data with the Bitwarden passphrase), then Settings (Edge profile, Deckhand address).
-6. **Michael, later** (1 min): the date the current groups started (`group_reliable_from`, now 2025-12-07).
-7. **Follow-up, unsure (Michael):** what the masked third role tag on the groups page is. Not needed by the import
+7. **Michael, later** (1 min): the date the current groups started (`group_reliable_from`, now 2025-12-07).
+8. **Follow-up, unsure (Michael):** what the masked third role tag on the groups page is. Not needed by the import
    (tags are ignored); ask again if a screen needs it.
-8. **Claude** (Michael's notes, 7 December): **reconnect prompts** when the Deckhand address or the saved Edge profile
+9. **Claude** (Michael's notes, 7 December): **reconnect prompts** when the Deckhand address or the saved Edge profile
    no longer works; mock-up choice before building.
-9. **Claude**, at each phase boundary: **re-evaluate whether Python is still the right language** (brief section 14).
-10. **Open, Michael to decide later:** which data may be added or edited in the app beyond CO visits
+10. **Claude**, at each phase boundary: **re-evaluate whether Python is still the right language** (brief section 14).
+11. **Open, Michael to decide later:** which data may be added or edited in the app beyond CO visits
    and campaigns; how to mark weeks with merged groups or all groups combined; whether the map exports come from
    Deckhand too.
 
