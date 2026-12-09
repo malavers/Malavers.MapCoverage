@@ -47,11 +47,18 @@ to move it to `private\inbox\` (where exports are consumed, then deleted). Other
    `| Date | Item | What it was | Recorded in |`. Keep the current ISO week and the three before it.
 
 ## 5. Where things stand
-Read `docs/HANDOVER.md` ("Where it stands", latest bullets, and "What's next"). Note the current phase (brief section
+Read `docs/HANDOVER.md` ("Where it stands", latest bullets, and "What's next": its three parts
+**Next session**, **Waiting on Michael**, **Later**).
+
+**Design loop page** (slug and source path in the handover): `db_list` the collections `answers` and `feedback`.
+Any document without `recorded` is new: say what it says in the report, record it in the brief's decisions log,
+then mark it with `db_write` merge `recorded: "<date>"` (needs `ifVersion`). A new answer can change the plan:
+adjust "Next session" before reporting. Note the current phase (brief section
 12) and the open items in brief section 14 that this phase needs. If the next step needs a fresh export, say which
 file, why, and that it goes in `private\inbox\` (brief 4a).
 
 ## 6. Report, then choose
-Short, in this order: **Synced** (commit, identity, usage), **Leak guards**, **Inbox**, **Waiting on you** (two or
-three items), **Next** (one to three steps, recommended first). End with one clickable question (AskUserQuestion), up
+Short, in this order: **Synced** (commit, identity, usage), **Leak guards**, **Inbox**, **Design loop** (new
+answers, if any), **Planned this session** (the handover's "Next session" steps, in order), **Waiting on you**
+(two or three items). End with one clickable question (AskUserQuestion), up
 to four options, recommendation first. If he named a task after `/start`, give the report and go straight to it.

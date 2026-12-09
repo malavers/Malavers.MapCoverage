@@ -204,30 +204,54 @@ update this file at each `/end`.
   before name matching existed now getting one (changed = person, role, campaign, check-in or status differs; map
   renames do not count). **Check on the next history import:** changed should be small.
 
+- **9 December, afternoon session (all uncommitted until `/end`; 191 tests pass).** Built: service group leaders
+  from the groups page tags (`[Overseer]`, `[Servant]` leads a group with no overseer, `[Assistant]`;
+  `group_membership.group_role`, migration 0007); each check-out credited to the groups its person led while the
+  map was held (`led_groups`, `group_credit` one/shared/non_leader/unknown, `service_day`; migration 0008,
+  `_derive_group_credit`); group labels "Group: 1" / "Group: Wednesday" (migration 0006); real map-name wording
+  read (`map_place`), newest import's names win; Review card **2.5 Map names to check** (possible typos with a
+  proposed edit, a choice each, remembered by exact name and dropped once no longer flagged; migration 0009);
+  `inspect` shows role words, map-name words and leaders per group. Michael checked the real groups page: each group
+  has one leader and one assistant. `group_no` is still membership; reports use `led_groups`.
+- **Design loop page** (Michael asked for more visuals): https://claude.ai/artifact/3kDfBbLXKHrKU53NUSb7kC, slug
+  `163b0f76-35bf-4c63-afd3-03ac99366aa1`, source `.local/design/design-loop/index.html` (git-ignored: it quotes real figures; publish with `publish_files`,
+  then the page keeps its `db` declaration). Three rounds answered and recorded (decisions log, 9 December): report
+  version 1 is Michael's 25 Nov one-page summary rebuilt by the app, changed line by line, plus groups, in two views
+  (with and without campaigns); reporting is like weather data; groups are a slice like map and area type.
+- **Mock reports for feedback** (nothing built): `.local/design/mock-reports/mock-reports.html`, printed by headless
+  Edge to `.local/print/` (a mock monthly report, 3 pages, plus a feedback page for the person who will receive it monthly; sample figures, no names).
+
 ## What's next
 
-1. **Done:** vault saved after the 9 December import (the app commits and pushes it itself).
-2. **Michael, ongoing:** use the Import page and bring feedback; tell Claude if a history import again reports
-   hundreds of rows changed.
-3. **Claude, later: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
-   make-demo through the real importer.
-4. **Claude, later: Campaigns screen** (suggestions from the 14-day grouping snapped to a month or whole weeks;
-   confirm, merge, split, rename, delete, add; three shapes), "check the Campaign tick" history problem, two values
-   for coverage, per-map campaign reach, maps missed by recent campaigns, CO visits screen; then the
-   first coverage numbers (leave out `needs_review` rows; join handovers into one working). Mock-up before each screen.
-5. **Michael, next session or later** (10 min): export the rest of the weekly schedules for the past 12 months
-   (past Sunday leaders; some imported 9 December), then import them (several at once is fine).
-6. **Michael, later**: set up the other laptop: `pip install -e ".[dev]"`, start shortcut (the vault restores the
-   data with the Bitwarden passphrase), then Settings (Edge profile, Deckhand address).
-7. **Michael, later** (1 min): the date the current groups started (`group_reliable_from`, now 2025-12-07).
-8. **Follow-up, unsure (Michael):** what the masked third role tag on the groups page is. Not needed by the import
-   (tags are ignored); ask again if a screen needs it.
-9. **Claude** (Michael's notes, 7 December): **reconnect prompts** when the Deckhand address or the saved Edge profile
-   no longer works; mock-up choice before building.
-10. **Claude**, at each phase boundary: **re-evaluate whether Python is still the right language** (brief section 14).
-11. **Open, Michael to decide later:** which data may be added or edited in the app beyond CO visits
-   and campaigns; how to mark weeks with merged groups or all groups combined; whether the map exports come from
-   Deckhand too.
+The plan has three parts. `/start` reads it and says what is planned; `/end` brings it up to date and copies it to
+the design loop page's Build tab (the BUILD list in `.local/design/design-loop/index.html`, then republish). If
+`.local/design/` is missing (other laptop), rebuild the source from the published page with `read_artifact`.
 
-Done this session and confirmed by Michael: side by side (laptop screen and after Check ticked), red history rows
-fixed in Deckhand, real data imported, first vault saved.
+### Next session (Claude, in order)
+
+1. **Report version 1 as an HTML page**, on the demo database first, then real data. One figures engine with a
+   slice setting (map, area type, group); the line-by-line spec is in the decisions log (9 December rows).
+2. **Swap dates in Review**: red back-before-out rows offer "Swap dates" beside Exclude.
+3. **Group start date editable in Settings** (`group_reliable_from`, assumed 7 Dec 2025).
+
+### Waiting on Michael
+
+- **Mock report feedback**: print the PDF in `.local/print/`, hand it to the person who will receive the monthly report, bring back what they
+  say (or type it into the design loop page).
+- **Look at Review card 2.5** on the real Import page (one map name should be flagged) and say how it reads.
+- **Export the rest of the weekly schedules** for the past 12 months (10 min), then import them.
+- **Other laptop, when needed**: `pip install -e ".[dev]"`, start shortcut (the vault restores the data with the
+  Bitwarden passphrase), then Settings (Edge profile, Deckhand address).
+
+### Later (Claude unless marked)
+
+- Non-leader check-outs flagged after import, and shared ones showing their groups (mock-up first).
+- Monthly snapshots of the report figures, so trends build.
+- Report as PDF, with the name-leak check before saving.
+- Campaigns screen (suggested periods; confirm, merge, split, rename), campaign reach, CO visits screen.
+- Suggestions page (ideas kept if useful, not merely interesting; mock-up first).
+- Reconnect prompts when the Deckhand address or saved Edge profile stops working (mock-up first).
+- Route make-demo through the real importer.
+- At each phase boundary: re-evaluate whether Python is still the right language (brief section 14).
+- **Michael, open:** which data may be added or edited in the app beyond CO visits and campaigns; how to mark
+  weeks with merged groups; whether the map exports come from Deckhand too.

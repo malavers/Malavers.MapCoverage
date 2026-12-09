@@ -30,7 +30,12 @@ with a short report. Follow CLAUDE.md throughout.
 
 ## 4. Records
 - **docs/HANDOVER.md:** a dated bullet under "Where it stands" (what he asked for, what he chose, what is untested),
-  and "What's next" up to date, each step marked **Claude** or **Michael** (with a rough time for his).
+  and "What's next" up to date in its three parts: **Next session** (at most three Claude steps, in order),
+  **Waiting on Michael** (with a rough time each), **Later**. Move finished items out into "Where it stands";
+  drop answered ones.
+- **Design loop page:** copy "Next session", "Waiting on Michael" and what was done into the BUILD list of the
+  page source (path in the handover), put any new open decisions in ITEMS as option cards, then republish with
+  `publish_files` (slug and `base_version` from `get_artifact`). The source lives in `.local/`, never in git.
 - **PROJECT_BRIEF.md:** every decision he made goes in the decisions log with its reason; answered open items move
   out of section 14 into the log.
 - **README.md:** only if setup or running changed.
