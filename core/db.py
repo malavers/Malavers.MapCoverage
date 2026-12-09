@@ -17,7 +17,10 @@ _MIGRATION_FILE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 _LATE_COLUMNS = [
     ("assignments", "handover", "INTEGER NOT NULL DEFAULT 0 CHECK (handover IN (0, 1))"),
     ("history_problems", "severity", "TEXT NOT NULL DEFAULT 'red' CHECK (severity IN ('red', 'yellow'))"),
+    # 0004 was first applied (9 December 2026) with a column role_work, later renamed checkout_role.
+    ("assignments", "checkout_role", "TEXT"),
 ]
+_GONE_COLUMNS = [("assignments", "role_work")]  # from that first 0004; nothing reads it
 
 
 def _add_late_columns(conn: sqlite3.Connection) -> None:
@@ -25,6 +28,10 @@ def _add_late_columns(conn: sqlite3.Connection) -> None:
         columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
         if columns and column not in columns:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            conn.commit()
+    for table, column in _GONE_COLUMNS:
+        if column in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
             conn.commit()
 
 

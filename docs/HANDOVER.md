@@ -162,6 +162,11 @@ update this file at each `/end`.
   allow-listed `core/ingest/names.py`; route `POST /import/names`. `BUILD_NOTE` updated. 180 tests pass.
   **Untested on real data**; restart needed.
 
+- **Migration slip (9 December):** identity 0002 and coverage 0004 were changed after Michael's app had already
+  applied them ("no such column: p.moved_on"). Repaired on open: `_repair_early_0002` in `core/identity/` and
+  `_LATE_COLUMNS`/`_GONE_COLUMNS` in `core/db.py`, both tested against the early forms. 182 tests pass. **Rule: once
+  a migration file exists and Michael may have restarted the app, treat it as applied; change it only with a new one.**
+
 ## What's next
 
 1. **Michael, next** (10 min): restart the app (new route), open Import, make the choices under **Names to match**

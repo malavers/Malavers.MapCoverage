@@ -266,7 +266,58 @@ def open_identity(identity_dir: Path, *, app_mode: str = "normal", project_root:
     identity_dir.mkdir(parents=True, exist_ok=True)
     conn = connect(identity_dir / IDENTITY_FILE)
     migrate(conn, IDENTITY_MIGRATIONS)
+    _repair_early_0002(conn)
     return IdentityStore(conn)
+
+
+def _repair_early_0002(conn: sqlite3.Connection) -> None:
+    """Migration 0002 was changed after some databases had applied it (9 December 2026); bring those up to date.
+
+    The early form kept people.active (0 = former), had no people.moved_on or import_unmatched.role_code, and allowed
+    the choices 'former_other' and 'ignore'. Now: moved_on, role_code, and the choices alias, moved, role.
+    Migrations never re-run, so this runs on every open and does nothing once the database is current.
+    """
+    people = {row[1] for row in conn.execute("PRAGMA table_info(people)")}
+    with conn:
+        if "moved_on" not in people:
+            conn.execute("ALTER TABLE people ADD COLUMN moved_on TEXT")
+        if "active" in people:
+            conn.execute(
+                "UPDATE people SET moved_on = coalesce((SELECT max(resolved_on) FROM import_unmatched u "
+                "WHERE u.publisher_id = people.publisher_id), date('now')) WHERE active = 0"
+            )
+            conn.execute("ALTER TABLE people DROP COLUMN active")
+        table_sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'import_unmatched'").fetchone()[0]
+        if "'moved'" not in table_sql or "role_code" not in table_sql:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(import_unmatched)")}
+            role_code = "role_code" if "role_code" in columns else "CASE resolution WHEN 'role' THEN 'co' END"
+            conn.execute(
+                """
+                CREATE TABLE import_unmatched_new (
+                    name_norm     TEXT    PRIMARY KEY,
+                    name_text     TEXT    NOT NULL,
+                    first_seen    TEXT    NOT NULL,
+                    row_count     INTEGER NOT NULL DEFAULT 0,
+                    resolution    TEXT    CHECK (resolution IN ('alias', 'moved', 'role')),
+                    publisher_id  TEXT    REFERENCES people (publisher_id),
+                    role_code     TEXT,
+                    resolved_on   TEXT
+                ) STRICT
+                """
+            )
+            conn.execute(
+                f"""
+                INSERT INTO import_unmatched_new
+                SELECT name_norm, name_text, first_seen, row_count,
+                       CASE resolution WHEN 'former_other' THEN 'moved' WHEN 'ignore' THEN NULL ELSE resolution END,
+                       CASE WHEN resolution = 'ignore' THEN NULL ELSE publisher_id END,
+                       {role_code},
+                       CASE WHEN resolution = 'ignore' THEN NULL ELSE resolved_on END
+                FROM import_unmatched ORDER BY rowid
+                """  # noqa: S608 - role_code is one of two fixed strings
+            )
+            conn.execute("DROP TABLE import_unmatched")
+            conn.execute("ALTER TABLE import_unmatched_new RENAME TO import_unmatched")
 
 
 def open_identity_readonly(identity_dir: Path, *, app_mode: str = "normal") -> IdentityStore | None:

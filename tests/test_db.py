@@ -81,3 +81,18 @@ def test_late_columns_are_added_to_a_database_migrated_before_them(tmp_path):
     cols |= {r[1] for r in conn.execute("PRAGMA table_info(assignments)")}
     conn.close()
     assert {"severity", "handover"} <= cols
+
+
+def test_the_early_0004_column_is_renamed(tmp_path):
+    """0004 first added assignments.role_work (9 December 2026); it is now checkout_role."""
+    path = tmp_path / "coverage.db"
+    open_coverage(path).close()
+    conn = sqlite3.connect(path)
+    conn.execute("ALTER TABLE assignments DROP COLUMN checkout_role")
+    conn.execute("ALTER TABLE assignments ADD COLUMN role_work TEXT CHECK (role_work IN ('co_visit'))")
+    conn.commit()
+    conn.close()
+    conn = open_coverage(path)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(assignments)")}
+    conn.close()
+    assert "checkout_role" in cols and "role_work" not in cols
