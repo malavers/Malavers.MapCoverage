@@ -20,6 +20,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from app.import_flow import export_rows, stages
 from core import edge, pickup, window_layout
 from core.config import Config, load_config
 from core.freshness import read_freshness
@@ -39,9 +40,8 @@ VAULT_ACCOUNT = "Map Coverage vault"  # the Bitwarden item's username, so the ex
 # While the app is being built: the next build step, shown after an import with a name-free summary to paste to
 # Claude. Set to None once the app is finished. Claude updates it as the build moves on.
 BUILD_NOTE: str | None = (
-    "Names to match is built: choose for each unmatched name below, then import the map history again so the "
-    "choices apply. Next build step (Claude): map-name typo cleaning, service day per check-out, then the "
-    "Campaigns screen."
+    "The Import page now runs in five stages. Next: a full review of this page with Claude, then map-name typo "
+    "cleaning, service day per check-out, and the Campaigns screen."
 )
 
 
@@ -239,6 +239,12 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         folder, folder_source = downloads_dir(settings)
         found = [] if cfg.is_demo else pickup.scan(folder, settings.deckhand_host)
         inbox_rows = [] if cfg.is_demo else pickup.list_inbox(cfg.inbox_dir)
+        names = names_to_match(cfg.identity_dir, cfg.app_mode)
+        previewing = preview is not None and not preview.applied
+        if previewing and problems is None:
+            problems = folder_problems(cfg.inbox_dir, use)
+        review_items = (len(problems or []) + len(names.rows)) if previewing else 0
+        last = {s.source_type: s.data_as_of for s in read_freshness(cfg.coverage_db, cfg.freshness_limit_days).sources}
         return page(
             request,
             "import.html",
@@ -262,7 +268,10 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             older=pickup.older(found),
             labels=LABELS,
             host=settings.deckhand_host,
-            names=names_to_match(cfg.identity_dir, cfg.app_mode),
+            names=names,
+            exports=export_rows(LABELS, last, [f for f in inbox_rows if f.kind], date.today()),
+            stages=stages(inbox_count=len(inbox_rows), preview=preview, review_items=review_items),
+            review_items=review_items,
             max_age=pickup.MAX_AGE_DAYS,
             preview=preview,
             fingerprint=fingerprint,
@@ -292,7 +301,7 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         text = f"Moved {len(moved)} file{'' if len(moved) == 1 else 's'} to the inbox."
         if deleted:
             text += f" Sent {len(deleted)} other{'' if len(deleted) == 1 else 's'} to the Recycle Bin."
-        return import_page(request, message=text)
+        return preview_page(request, [], message=text + " Preview below.")  # stage 2 runs by itself
 
     @app.post("/import/pickup/confirm", response_class=HTMLResponse)
     def import_pickup_confirm(
@@ -401,19 +410,18 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
     def import_check(request: Request, use: Annotated[list[str] | None, Form()] = None):
         if cfg.is_demo:
             return import_page(request, error="Demo mode does not read the inbox.")
-        paths = [cfg.inbox_dir / n for n in use or [] if (cfg.inbox_dir / n).is_file()]
+        use = use or default_use()
+        paths = [cfg.inbox_dir / n for n in use if (cfg.inbox_dir / n).is_file()]
         if not paths:
-            return import_page(request, use=[], error="Tick the files to check.")
+            return import_page(request, use=[], error="Nothing in the inbox to check.")
         return import_page(request, use=use, check=inspect_paths(paths), problems=folder_problems(cfg.inbox_dir, use))
 
     @app.post("/import/inbox-delete", response_class=HTMLResponse)
     def import_inbox_delete(request: Request, use: Annotated[list[str] | None, Form()] = None):
         if cfg.is_demo:
             return import_page(request, error="Demo mode does not read the inbox.")
-        if not use:
-            return import_page(request, use=[], error="Nothing was deleted. Tick the files to delete.")
         try:
-            gone = pickup.clear_inbox(cfg.inbox_dir, use)
+            gone = pickup.clear_inbox(cfg.inbox_dir, use or None)  # Tools: Delete inbox files = all of them
         except OSError:
             return import_page(request, error="The files could not be sent to the Recycle Bin.")
         return import_page(request, message=f"Sent {len(gone)} item{'' if len(gone) == 1 else 's'} to the Recycle Bin.")
@@ -429,15 +437,31 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         result.notes = notes + result.notes
         return result, result.blocked, result.notes
 
+    def default_use() -> list[str]:
+        """The newest inbox file of each kind (every weekly schedule)."""
+        return sorted(pickup.preticked(pickup.list_inbox(cfg.inbox_dir)))
+
+    def preview_page(request: Request, use: list[str], *, message: str | None = None, error: str | None = None):
+        use = use or default_use()
+        if not use:
+            return import_page(request, use=[], message=message, error=error or "Nothing in the inbox to preview.")
+        result, blocked, _ = run_import(apply=False, use=use)
+        if result is None:
+            return import_page(request, use=use, message=message, error=" ".join(blocked))
+        return import_page(
+            request,
+            use=use,
+            preview=result,
+            fingerprint=inbox_fingerprint(cfg.inbox_dir, use),
+            message=message,
+            error=error,
+        )
+
     @app.post("/import/preview", response_class=HTMLResponse)
     def import_preview(request: Request, use: Annotated[list[str] | None, Form()] = None):
         if cfg.is_demo:
             return import_page(request, error="Demo mode does not read the inbox.")
-        use = use or []
-        result, blocked, _ = run_import(apply=False, use=use)
-        if result is None:
-            return import_page(request, use=use, error=" ".join(blocked))
-        return import_page(request, use=use, preview=result, fingerprint=inbox_fingerprint(cfg.inbox_dir, use))
+        return preview_page(request, use or [])
 
     @app.post("/import/apply", response_class=HTMLResponse)
     def import_apply(request: Request, fingerprint: str = Form(""), use: Annotated[list[str] | None, Form()] = None):
@@ -475,14 +499,14 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             if k.startswith("choice_") and k.removeprefix("choice_").isdigit()
         }
         saved, problems = save_choices(cfg.identity_dir, choices, cfg.app_mode)
-        if problems:
-            return import_page(request, error=f"Saved {saved}; not saved: " + "; ".join(problems))
-        if not saved:
-            return import_page(request, error="Nothing saved. Choose for at least one name.")
-        return import_page(
-            request,
-            message=f"Saved {saved} choice{'' if saved == 1 else 's'}. They apply at the next map history import.",
-        )
+        use = [str(v) for v in form.getlist("use")]
+        error = f"Saved {saved}; not saved: " + "; ".join(problems) if problems else None
+        if not saved and not problems:
+            error = "Nothing saved. Choose for at least one name."
+        message = f"Saved {saved} choice{'' if saved == 1 else 's'}." if saved else None
+        if use:  # a preview is in progress: re-run it, so the choices apply to this import
+            return preview_page(request, use, message=message and message + " The preview is updated.", error=error)
+        return import_page(request, message=message and message + " They apply at the next import.", error=error)
 
     @app.post("/import/explore-campaigns", response_class=HTMLResponse)
     def import_explore_campaigns(request: Request):

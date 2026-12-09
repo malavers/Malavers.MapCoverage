@@ -155,15 +155,17 @@ def test_import_screen_lists_and_checks_the_inbox(cfg, monkeypatch):
     opened = []
     monkeypatch.setattr("app.main.open_folder", opened.append)
     client = TestClient(create_app(cfg))
-    assert "Nothing waiting" in client.get("/import").text
-    assert client.post("/import/check").status_code == 200  # nothing ticked: a message, not a crash
+    empty = client.get("/import").text
+    assert "The inbox is empty" in empty and 'class="stage-bar"' in empty and 'href="#stage-3"' in empty
+    assert "Nothing in the inbox to check" in client.post("/import/check").text  # a message, not a crash
+    assert "Nothing in the inbox to preview" in client.post("/import/preview").text
 
     client.post("/import/open-folder")
     assert opened == [cfg.inbox_dir] and cfg.inbox_dir.is_dir()  # created if missing
 
     write_all(build_world(), cfg.inbox_dir)
     page = client.get("/import").text
-    assert "Inbox (4 files)" in page and "Maps_Export.xlsx" in page
+    assert "Maps_Export.xlsx" in page and ">Preview inbox<" in page and "Check files only" in page
     names = [f.name for f in cfg.inbox_dir.iterdir()]
     page = client.post("/import/check", data={"use": names}).text
     assert "looks like: history" in page and "Name-A" in page and 'id="copy"' in page
@@ -251,13 +253,14 @@ def test_import_picks_up_from_the_profile_downloads(cfg, edge_setup, monkeypatch
     binned: list = []
     monkeypatch.setattr("core.pickup._recycle", binned.extend)
     page = client.post("/import/pickup", data={"names": ["Map-History.xlsx", "Maps_Export.xlsx"]}).text
-    assert "Before moving" in page and "Send the other 2 Deckhand exports" in page  # asks before binning the rest
+    assert "Finish move and preview" in page and "Send the other 2 Deckhand exports" in page  # asks first
     assert not (cfg.inbox_dir / "Map-History.xlsx").exists()
     rest = ["Weekly_Schedule.xlsx", "Groups.html"]
     page = client.post(
         "/import/pickup/confirm", data={"names": ["Map-History.xlsx", "Maps_Export.xlsx"], "binned": rest}
     ).text
-    assert "Moved 2 files to the inbox. Sent 2 others to the Recycle Bin." in page and "Inbox (2 files)" in page
+    assert "Moved 2 files to the inbox. Sent 2 others to the Recycle Bin. Preview below." in page
+    assert 'formaction="/import/apply"' in page  # the preview ran by itself; Import is ready
     assert (cfg.inbox_dir / "Map-History.xlsx").exists() and not files["history"].exists()
     assert sorted(b.name for b in binned) == sorted(rest)
     assert client.post("/import/pickup", data={}).status_code == 200
@@ -319,7 +322,7 @@ def test_import_preview_then_apply_deletes_the_files(cfg, monkeypatch):
     monkeypatch.setattr("core.pickup._recycle", binned.extend)
     use = [f.name for f in cfg.inbox_dir.iterdir() if f.suffix != ".txt"]
     client = TestClient(create_app(cfg))
-    assert re.search(r'value="notes.txt"\s+aria-label', client.get("/import").text)  # listed, not ticked
+    assert re.search(r"notes.txt</td>.*?ignored", client.get("/import").text, re.S)  # listed, not used
     page = client.post("/import/preview", data={"use": use})
     assert page.status_code == 200
     assert "Map history" in page.text and "Saturday groups" in page.text and "30 joined" in page.text
@@ -334,7 +337,11 @@ def test_import_preview_then_apply_deletes_the_files(cfg, monkeypatch):
     done = client.post("/import/apply", data={"fingerprint": fingerprint, "use": use})
     assert "Imported." in done.text and "Deleted from the inbox" in done.text
     assert "Also sent to the Recycle Bin (not used): notes.txt" in done.text
-    assert "What next" in done.text and 'href="/vault"' in done.text and "Copy summary for Claude" in done.text
+    assert (
+        "The data changed: save it" in done.text
+        and 'href="/vault"' in done.text
+        and "Copy summary for Claude" in done.text
+    )
     assert "import applied:" in done.text and "unmatched history names" in done.text
     assert [b.name for b in binned] == ["notes.txt"]  # the unused file; the imported ones were deleted
 
@@ -352,7 +359,7 @@ def test_names_to_match_after_an_import(cfg, monkeypatch):
     page = client.post("/import/preview", data={"use": use})
     fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', page.text).group(1)
     done = client.post("/import/apply", data={"fingerprint": fingerprint, "use": use})
-    assert 'href="#names"' in done.text and "Names to match (" in done.text
+    assert 'id="names"' in done.text and "Names to match (" in done.text and "apply at the next" in done.text
     keys = re.findall(r'name="choice_(\d+)"', done.text)
     assert len(keys) >= 8 and "Role: CO" in done.text and "Moved (no longer" in done.text and "Hide names" in done.text
 
@@ -369,3 +376,27 @@ def test_names_to_match_in_demo_mode(cfg):
     client = TestClient(create_app(demo_cfg))
     assert "Names to match" not in client.get("/import").text
     assert "Demo mode has no names" in client.post("/import/names", data={}).text
+
+
+def test_names_chosen_during_a_preview_apply_to_that_import(cfg, monkeypatch):
+    import re
+
+    from core.demo.exports import write_all
+    from core.demo.world import build_world
+
+    monkeypatch.setattr("core.pickup._recycle", lambda paths: None)
+    client = TestClient(create_app(cfg))
+    write_all(build_world(), cfg.inbox_dir)
+    first = client.post("/import/preview", data={})  # no files named: the newest of each kind
+    fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', first.text).group(1)
+    use = re.findall(r'name="use" value="([^"]+)"', first.text)
+    client.post("/import/apply", data={"fingerprint": fingerprint, "use": sorted(set(use))})
+
+    write_all(build_world(), cfg.inbox_dir)
+    page = client.post("/import/preview", data={}).text
+    assert "3.1 Problems" in page and "3.2 Names to match" in page and "apply to this import" in page
+    keys = re.findall(r'name="choice_(\d+)"', page)
+    use = sorted(set(re.findall(r'name="use" value="([^"]+)"', page)))
+    again = client.post("/import/names", data={f"choice_{keys[0]}": "moved", "use": use}).text
+    assert "Saved 1 choice. The preview is updated." in again and 'formaction="/import/apply"' in again
+    assert len(re.findall(r'name="choice_(\d+)"', again)) == len(keys) - 1

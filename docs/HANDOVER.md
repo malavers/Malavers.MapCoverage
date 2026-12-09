@@ -167,15 +167,23 @@ update this file at each `/end`.
   `_LATE_COLUMNS`/`_GONE_COLUMNS` in `core/db.py`, both tested against the early forms. 182 tests pass. **Rule: once
   a migration file exists and Michael may have restarted the app, treat it as applied; change it only with a new one.**
 
+- **9 December: Import page flow built** (decisions log, "Import page flow"). Sticky stage bar (1 Get exports, 2
+  Preview, 3 Review, 4 Import, 5 Save to vault; done/now/waiting/skip; click jumps and outlines; on load the page goes
+  to the current stage). Stage 1 has the export table (needed when, last imported, in inbox, 30-day nudge) and 1.1/1.2;
+  Move to inbox runs the preview by itself (newest file of each kind); Preview inbox for files put in by hand; Tools
+  row (Check files only, Campaign evaluation, Delete inbox files). Review: 3.1 Problems (red/yellow table), 3.2 Names
+  to match; the preview records new unmatched names in `identity.db` and Save choices re-runs it, so choices apply to
+  the same import. What next panel replaced by stage 5. Stage logic in `app/import_flow.py`. **Suggestions now come
+  from close spellings only** (a shared surname pre-selected family members). 183 tests pass. Restart needed.
+  **Next: a full review of the page with Michael.**
+
 ## What's next
 
 1. **Michael, next** (10 min): restart the app (new route), open Import, make the choices under **Names to match**
    (the CO's title: "Role: CO"), Save choices, then download and import the map history again so they
    apply. Then Save to vault. The Copy summary should show fewer unmatched names.
-2. **Claude, next: Import page flow** (decisions log, "Import page flow"; mock-up chosen, all recommendations):
-   stages 1 Get exports (1.1 Open Deckhand and download, 1.2 Move to inbox; export table with needed-when), 2 Preview
-   (automatic), 3 Review (3.1 problems, 3.2 Names to match, choices apply to this import), 4 Import, 5 Save to vault;
-   sticky clickable stage bar; Tools row. Then a **full review with Michael**.
+2. **Claude and Michael, next: full review of the Import page** (built 9 December; brief rule: every page design
+   gets a full review after it is built).
 3. **Claude, later: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
    make-demo through the real importer.
 4. **Claude, later: Campaigns screen** (suggestions from the 14-day grouping snapped to a month or whole weeks;

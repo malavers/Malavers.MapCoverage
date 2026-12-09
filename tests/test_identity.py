@@ -89,7 +89,7 @@ def test_choices_for_unmatched_names(store):
         store.record_unmatched(name, date(2025, 1, 1), rows=3)
     keys = {r["name"]: r["key"] for r in store.unmatched()}
     assert store.suggest("Wobbleton Madeupp") == member  # close spelling
-    assert store.suggest("Bob Fakename") == store.resolve("Quxley Fakename")  # the only member with that surname
+    assert store.suggest("Bob Fakename") is None  # a shared surname is usually family, not the same person
     assert store.suggest("Jan Notreal") is None
 
     store.choose(keys["Wobbleton Madeupp"], "alias", member)

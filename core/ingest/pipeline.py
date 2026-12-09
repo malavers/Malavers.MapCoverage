@@ -628,16 +628,25 @@ def preview_import(
     as_of: date | None = None,
     app_mode: str = "normal",
 ) -> ImportPreview:
-    """What the import would change. Writes nothing (identity.db is opened read-only)."""
+    """What the import would change. Writes nothing to coverage.db.
+
+    The one write: unmatched history names are recorded in identity.db (when it exists), so they can be matched on
+    the Import screen before the import; the choices then apply to this import (decisions log, Import page flow).
+    """
     store = open_identity_readonly(identity_dir, app_mode=app_mode)
     try:
         names = _Names(store, mint=False)
-        return _transaction(
+        result = _transaction(
             coverage_path, identity_dir, lambda c: _run(c, files, names, reliable_from, as_of), commit=False
         )
     finally:
         if store:
             store.close()
+    if store and names.unmatched and not result.blocked:
+        with open_identity(identity_dir, app_mode=app_mode) as writable:
+            for name, (rows, seen) in names.unmatched.items():
+                writable.set_unmatched(name, seen, rows)
+    return result
 
 
 def apply_import(

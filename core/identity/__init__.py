@@ -163,7 +163,8 @@ class IdentityStore:
             self._conn.execute("UPDATE people SET moved_on = NULL WHERE publisher_id = ?", (publisher_id,))
 
     def suggest(self, name: str) -> str | None:
-        """A likely match for an unmatched name: a close spelling, or the only member with the same surname."""
+        """A likely match for an unmatched name: a close spelling only. A shared surname is not enough: in a
+        congregation that is usually a family member, and a wrong pre-selected merge is easy to save by mistake."""
         norm = normalise_name(name)
         aliases = list(
             self._conn.execute(
@@ -172,13 +173,7 @@ class IdentityStore:
             )
         )
         close = difflib.get_close_matches(norm, [a for a, _ in aliases], n=1, cutoff=0.85)
-        if close:
-            return dict(aliases)[close[0]]
-        words = norm.split()
-        if len(words) < 2:
-            return None
-        same_surname = {pid for alias, pid in aliases if alias.split()[-1:] == words[-1:]}
-        return same_surname.pop() if len(same_surname) == 1 else None
+        return dict(aliases)[close[0]] if close else None
 
     def resolutions(self) -> dict[str, str]:
         """name_norm -> choice ('alias', 'moved', or 'role:<code>'), for names that were given one."""

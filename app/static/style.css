@@ -220,3 +220,31 @@ td { overflow-wrap: anywhere; }
 /* Names to match (Import): names can be blurred before sharing the screen. */
 .names-table select { max-width: 22rem; }
 .masked .pname, .masked .names-table select { filter: blur(5px); }
+
+/* Import stages (decisions log, "Import page flow"): a sticky bar of five stages; click jumps to the stage. */
+.stage-bar { position: sticky; top: 56px; z-index: 5; display: flex; flex-wrap: wrap; gap: .3rem; align-items: center;
+  background: var(--bg); border-bottom: 1px solid var(--line); padding: .5rem 0; margin-bottom: .8rem; }
+.stage-link { display: flex; align-items: center; gap: .4rem; padding: .25rem .7rem; border: 1px solid var(--line);
+  border-radius: 999px; color: var(--ink); text-decoration: none; background: var(--card); }
+.stage-link .dot { width: 1.4rem; height: 1.4rem; border-radius: 50%; display: grid; place-items: center;
+  font-size: .8rem; background: #e9ecef; }
+.stage-link .when { font-size: .78rem; color: var(--muted); }
+.stage-link.done .dot { background: var(--ok-soft); color: var(--ok); }
+.stage-link.now { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.stage-link.now .dot { background: var(--accent); color: #fff; }
+.stage-link.skip { color: var(--faint); border-style: dashed; }
+.stage-bar .sep { color: var(--field); }
+.stage { scroll-margin-top: 7.5rem; }
+.stage.waiting, .stage.skip { opacity: .65; }
+.stage.done > .num { background: var(--ok-soft); color: var(--ok); }
+.stage.flash { outline: 3px solid var(--accent); outline-offset: 3px; }
+.need { display: inline-block; padding: 0 .5rem; border-radius: 999px; font-size: .8rem; }
+.need.yes { background: var(--accent-soft); color: var(--accent-dark); }
+.need.opt { background: #eee; color: #555; }
+.tools { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .8rem; font-size: .88rem; }
+.tools button.small { padding: .2rem .6rem; font-size: .85rem; }
+details.by-hand summary { cursor: pointer; color: var(--accent-dark); }
+@media (max-width: 640px) {
+  .stage-link .label, .stage-link .when { display: none; }
+  .stage-bar { position: static; }  /* the top bar wraps to two lines here */
+}
