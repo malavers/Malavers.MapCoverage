@@ -187,13 +187,22 @@ update this file at each `/end`.
   change check now compares row status too); rows decided earlier are collapsed with a count and can be changed.
   184 tests pass. Restart needed. **Untested on real data.**
 
+- **Session summary (9 December; last commit `99247d4`, all pushed, 184 tests pass; vault last saved 8
+  December).** Michael asked for unmatched-name matching, then shaped it: three choices (Merge, Moved, Role; no
+  Ignore), never "inactive" (moved, with moving back), the old `active` column dropped. Testing on the real app found
+  two migrations changed after being applied (repaired on open; new memory rule). He then got lost between Preview,
+  Check and Import, so the Import page was redesigned twice from clickable mock-ups: numbered stages with a sticky
+  bar, then a Review where every card needs a decision (colour = what happens to the rows; pill = decided), decisions
+  remembered and collapsed. **Untested on real data:** the whole new Import page, name choices, row decisions,
+  moving back. **The real map history has not been re-imported since the name choices.**
+
 ## What's next
 
-1. **Michael, next** (10 min): restart the app (new route), open Import, make the choices under **Names to match**
-   (the CO's title: "Role: CO"), Save choices, then download and import the map history again so they
-   apply. Then Save to vault. The Copy summary should show fewer unmatched names.
-2. **Michael and Claude, next: full review of the Import page** on a real import (brief rule: every page design
-   gets a full review after it is built).
+1. **Michael, next** (15 min): restart the app, download the map history and map status, **Move to inbox and
+   preview**, decide each Review card (yellow, red, Names to match: the CO's title is "Role: CO"), Import, Save to
+   vault. Note anything unclear. Optional: paste the Copy summary for Claude (counts only).
+2. **Michael and Claude, next session: full review of the Import page** from that real import (brief rule: every
+   page design gets a full review after it is built). Fix what it finds before moving on.
 3. **Claude, later: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
    make-demo through the real importer.
 4. **Claude, later: Campaigns screen** (suggestions from the 14-day grouping snapped to a month or whole weeks;
