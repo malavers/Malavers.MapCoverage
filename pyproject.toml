@@ -68,5 +68,6 @@ ban-relative-imports = "all"  # so "from . import identity" cannot slip past the
 "core/check_leaks.py" = ["TID251"]  # reads known names, read-only, for the leak scan
 "tests/test_check_leaks.py" = ["TID251"]
 "core/ingest/pipeline.py" = ["TID251"]  # swaps names for IDs before anything reaches coverage.db
+"core/ingest/names.py" = ["TID251"]  # Names to match on the Import screen: lists names, saves choices
 "core/vault.py" = ["TID251"]  # copies identity.db as sealed bytes into the encrypted vault; never opens it as a database
 "tests/test_vault.py" = ["TID251"]

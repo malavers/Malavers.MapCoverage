@@ -295,7 +295,7 @@ Personal assignments are left out of group variation and group comparisons.
 
 | Table | Columns |
 |---|---|
-| `people` | `publisher_id` (PK, random opaque ID), `display_name`, `active` |
+| `people` | `publisher_id` (PK, random opaque ID), `display_name`, `moved_on` (date marked Moved; NULL while in the congregation) |
 | `aliases` | `alias_text`, `publisher_id` |
 | `import_unmatched` | `name_text`, `first_seen`, `row_count`, `resolution` |
 
@@ -456,8 +456,8 @@ against what the next phase needs and reports a recommendation (open items, sect
 - Meaning of `Count` in the status export (see section 7).
 - Whether the second coordinator's assignments can be detected sooner than the next download.
 - Where the Saturday leader list will come from, if the leader-alignment measure is wanted.
-- How to treat the unmatched publisher names: alias, former/other, ignore, or "Role, not a person" (decisions log,
-  role titles). The unmatched-names screen is the next build step.
+- Michael to make the choices for the unmatched publisher names (Import screen, Names to match), then import the
+  map history again so they apply.
 - Report recipient and send schedule (day of month).
 - Source for past Sunday leaders: a run of weekly schedule exports looks like the source; confirm the layout through
   `inspect` in Phase 1.
@@ -519,3 +519,4 @@ against what the next phase needs and reports a recommendation (open items, sect
 | 2026-12-08 | **History problems: red and yellow** (Michael chose Claude's split). **Red** (not used in the numbers until fixed in Deckhand; rows stored as `needs_review`): check-in before check-out, unreadable date, date after the export date, checked out again by the **same** person before the return, open in the history but in per the status. **Yellow** (used, assumed; fixing optional): checked out again by **someone else** before the return, used as a handover on the next check-out date (`data_flag = 'handover_assumed'`); a duplicate, where the first row is used and the copy ignored. Home and reports warn only about red. Stored in `history_problems.severity`. |
 | 2026-12-08 | **No collaborators on the repo** (Michael): only the `malavers` account has access; the business account is not a collaborator. Replaces the 2026-12-07 note that a second account was added. |
 | 2026-12-08 | **Role titles in the publisher column** (Michael). Some history check-outs carry the CO's role title instead of a person's name; the import records it as an unmatched name and the leak check then treats the title as a name. So: docs write "CO", never the full title; the unmatched-names screen gets a **"Role, not a person"** choice, which the leak check skips and which marks those check-outs as CO visit work. |
+| 2026-12-09 | **Names to match** (Michael chose the one-table layout, then set the choices). A card on the Import screen lists the unmatched history names (most rows first) with one of three choices each, or Choose… to leave it for later: **Merge** into a person already known (stored as an alias; a close spelling or the only member with that surname is pre-selected; people marked Moved are merge targets too), **Moved** (no longer in this congregation: kept as a person with `people.moved_on` set, so their past rows get an ID; never called "inactive", which means something else for a person still in the congregation; **moving back** is automatic: a moved person seen again on the groups page or a schedule has `moved_on` cleared, and the import preview says how many moved back), or **Role** (a role title, not a person; the roles are a list in `core/roles.py`, only the CO for now, more added when found; the leak check skips role titles and the rows get `assignments.checkout_role`, migration 0004; CO = CO visit work). No Ignore. A Hide names button blurs names before screen sharing. Choices are stored in `identity.db` (migration 0002) and **apply at the next map history import** (a full snapshot): rows already imported carry no link back to their name, and keeping one is not worth a key column while no numbers are built. `core/ingest/names.py` is allow-listed so the app never imports `core.identity`. |

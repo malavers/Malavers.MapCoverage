@@ -80,3 +80,37 @@ def test_identity_inside_project_is_refused():
 
     with pytest.raises(ConfigError):
         open_identity(PROJECT_ROOT / "identity")
+
+
+def test_choices_for_unmatched_names(store):
+    member = store.add_person("Wobbleton Madeup")
+    store.add_person("Quxley Fakename")
+    for name in ("Wobbleton Madeupp", "Bob Fakename", "Jan Notreal", "Area Placeholder", "Ann Later"):
+        store.record_unmatched(name, date(2025, 1, 1), rows=3)
+    keys = {r["name"]: r["key"] for r in store.unmatched()}
+    assert store.suggest("Wobbleton Madeupp") == member  # close spelling
+    assert store.suggest("Bob Fakename") == store.resolve("Quxley Fakename")  # the only member with that surname
+    assert store.suggest("Jan Notreal") is None
+
+    store.choose(keys["Wobbleton Madeupp"], "alias", member)
+    store.choose(keys["Jan Notreal"], "moved")
+    store.choose(keys["Area Placeholder"], "role", "co")
+    assert store.resolve("Wobbleton Madeupp") == member
+    former = store.resolve("Jan Notreal")
+    assert former and former not in {pid for pid, _ in store.members()}  # moved away
+    assert former in {pid for pid, _ in store.members(moved=True)} and store.moved_ids() == {former}
+    store.move_back(former)
+    assert former in {pid for pid, _ in store.members()} and not store.moved_ids()
+    assert {r["name"] for r in store.unmatched()} == {"Bob Fakename", "Ann Later"} and store.unmatched_count() == 2
+    assert store.resolutions()["area placeholder"] == "role:co"
+    assert "Area Placeholder" not in store.known_names()  # a role title is not a name for the leak check
+    assert "Area Placeholder" not in store.labelled_names()
+    assert "Ann Later" in store.known_names()
+    with pytest.raises(IdentityError):
+        store.choose(keys["Area Placeholder"], "moved")  # already chosen
+    with pytest.raises(IdentityError):
+        store.choose(keys["Bob Fakename"], "alias")  # no person given
+    with pytest.raises(IdentityError):
+        store.choose(keys["Bob Fakename"], "role", "nope")  # unknown role
+    with pytest.raises(IdentityError):
+        store.choose(keys["Bob Fakename"], "ignore")  # no longer a choice

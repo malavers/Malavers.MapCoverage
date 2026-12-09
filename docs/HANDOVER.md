@@ -154,14 +154,20 @@ update this file at each `/end`.
   **Untested:** the clash and clear-out flow with real downloads beyond Michael's own run; pending detection on real
   data.
 
+- **9 December: Names to match** (decisions log; Michael chose the one-table layout and the three choices). Import
+  screen card listing open unmatched names with Rows and First seen; per name: **Merge** into a known person
+  (suggestions pre-selected), **Moved** (`people.moved_on`; cleared automatically when they appear on the groups page or a schedule again: moved back; never say "inactive"), **Role** (list in `core/roles.py`, only CO now), or
+  Choose… for later; Hide names. Choices live in `identity.db` (identity migration 0002) and apply at the next history
+  import; role rows get `assignments.checkout_role` (coverage migration 0004); the leak check skips role titles. New
+  allow-listed `core/ingest/names.py`; route `POST /import/names`. `BUILD_NOTE` updated. 180 tests pass.
+  **Untested on real data**; restart needed.
+
 ## What's next
 
-1. **Claude, next session: unmatched names on the Import screen** (alias to a person, former or visitor, ignore).
-   Mock-up choice first. `BUILD_NOTE` in `app/main.py` already names it; update it when the step changes.
-   Include a **"Role, not a person"** choice (decisions log, role titles): the history has the CO's role title as a
-   publisher, which made the leak check stop a commit on 8 December. Role entries are skipped by the leak check and
-   their check-outs marked as CO visit work. **Docs write "CO", never the full title.**
-2. **Claude, later: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
+1. **Michael, next** (10 min): restart the app (new route), open Import, make the choices under **Names to match**
+   (the CO's title: "Role: CO"), Save choices, then download and import the map history again so they
+   apply. Then Save to vault. The Copy summary should show fewer unmatched names.
+2. **Claude, next session: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
    make-demo through the real importer.
 3. **Claude, later: Campaigns screen** (suggestions from the 14-day grouping snapped to a month or whole weeks;
    confirm, merge, split, rename, delete, add; three shapes), "check the Campaign tick" history problem, two values

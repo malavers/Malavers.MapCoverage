@@ -77,6 +77,7 @@ class ImportPreview:
     history_assumed: int = 0  # yellow: rows used with an assumption
     pending: int = 0
     new_people: int = 0
+    moved_back: int = 0  # people marked Moved who are on the groups page or a schedule again
     applied: bool = False
     deleted: list[str] = field(default_factory=list)
     cleared: list[str] = field(default_factory=list)  # other inbox files sent to the Recycle Bin after
@@ -97,7 +98,7 @@ class ImportPreview:
             lines.append(f"  {s.kind} (as of {s.as_of.isoformat()}, {len(s.files)} file(s)): {counts}; {facts}")
         lines.append(f"  history problems: {self.history_problems} red, {self.history_assumed} yellow")
         lines.append(f"  unmatched history names: {self.unmatched_names} ({self.unmatched_rows} rows)")
-        lines.append(f"  pending maps: {self.pending}; new people: {self.new_people}")
+        lines.append(f"  pending maps: {self.pending}; new people: {self.new_people}; moved back: {self.moved_back}")
         lines.append(f"  inbox: {len(self.deleted)} imported file(s) deleted, {len(self.cleared)} other(s) to the bin")
         return "\n".join(lines)
 
@@ -163,6 +164,9 @@ class _Names:
         self.temp: dict[str, str] = {}
         self.new_people = 0
         self.unmatched: dict[str, list] = {}  # name -> [rows, first seen]; never leaves this module
+        self.choices = store.resolutions() if store else {}  # name_norm -> choice made on the Import screen
+        self.moved = store.moved_ids() if store else set()  # people marked Moved
+        self.moved_back: set[str] = set()  # of those, the ones on the groups page or a schedule again
 
     def resolve(self, name: str) -> str | None:
         if not name:
@@ -171,7 +175,10 @@ class _Names:
         return pid or self.temp.get(normalise_name(name))
 
     def person(self, name: str) -> str:
+        """A person on the groups page or a schedule: in the congregation now (a moved person has moved back)."""
         pid = self.resolve(name)
+        if pid in self.moved:
+            self.moved_back.add(pid)
         if pid:
             return pid
         self.new_people += 1
@@ -181,10 +188,16 @@ class _Names:
         self.temp[normalise_name(name)] = pid
         return pid
 
-    def miss(self, name: str, seen_on: date) -> None:
+    def miss(self, name: str, seen_on: date) -> str | None:
+        """Count an unmatched name; returns the choice made for it, if any ('role:<code>')."""
         entry = self.unmatched.setdefault(name, [0, seen_on])
         entry[0] += 1
         entry[1] = min(entry[1], seen_on)
+        return self.choices.get(normalise_name(name))
+
+    def open_names(self) -> list[str]:
+        """Unmatched names with no choice yet."""
+        return [n for n in self.unmatched if normalise_name(n) not in self.choices]
 
 
 # ---- helpers -------------------------------------------------------------------------------------------------------
@@ -392,6 +405,7 @@ def _rebuild_leaders(conn) -> None:
 
 _KEYED = """
     SELECT map_number m, check_out co, check_in ci, coalesce(publisher_id, '') p, campaign_flag c,
+           coalesce(checkout_role, '') r,
            row_number() OVER (PARTITION BY map_number, check_out ORDER BY check_in, publisher_id) k
     FROM {table}
 """
@@ -404,7 +418,7 @@ def _history(
     history = parse_history(path)
     conn.execute(
         "CREATE TEMP TABLE new_assignments AS SELECT map_number, publisher_id, check_out, check_in, days_out, "
-        "status, campaign_flag, data_flag, handover FROM assignments WHERE 0"
+        "status, campaign_flag, data_flag, handover, checkout_role FROM assignments WHERE 0"
     )
     handovers = find_handovers(history)
     problems = find_problems(history, status)
@@ -415,10 +429,13 @@ def _history(
             continue
         check_in = handovers.get(row.row_no, row.check_in)  # an assumed handover ends on the next check-out
         pid = names.resolve(row.publisher_name)
-        flag = None
+        flag = role = None
         if pid is None and row.publisher_name:
-            names.miss(row.publisher_name, row.check_out or as_of)
-            flag = "unmatched_name"
+            choice = names.miss(row.publisher_name, row.check_out or as_of) or ""
+            if choice.startswith("role:"):
+                role = choice.removeprefix("role:")  # a role title, not a person (decisions log, role titles)
+            else:
+                flag = "unmatched_name"
         if row.date_problem or row.check_out is None:
             state, days_out, flag = "needs_review", None, "bad_date"
         elif check_in is not None and check_in < row.check_out:
@@ -432,7 +449,7 @@ def _history(
             if row.row_no in handovers and check_in != row.check_in:
                 flag = "handover_assumed"
         conn.execute(
-            "INSERT INTO temp.new_assignments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO temp.new_assignments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 row.map_number,
                 pid,
@@ -443,6 +460,7 @@ def _history(
                 int(row.campaign),
                 flag,
                 int(row.row_no in handovers),
+                role,
             ),
         )
     diff = conn.execute(
@@ -454,7 +472,8 @@ def _history(
             (SELECT count(*) FROM o JOIN n ON o.m = n.m AND o.co = n.co AND o.k = n.k
                 WHERE o.ci IS NULL AND n.ci IS NOT NULL),
             (SELECT count(*) FROM o JOIN n ON o.m = n.m AND o.co = n.co AND o.k = n.k
-                WHERE NOT (o.ci IS NULL AND n.ci IS NOT NULL) AND NOT (o.ci IS n.ci AND o.p = n.p AND o.c = n.c)),
+                WHERE NOT (o.ci IS NULL AND n.ci IS NOT NULL)
+                AND NOT (o.ci IS n.ci AND o.p = n.p AND o.c = n.c AND o.r = n.r)),
             (SELECT count(*) FROM o)
         """
     ).fetchone()
@@ -482,8 +501,9 @@ def _history(
         )
         conn.execute(
             "INSERT INTO assignments (map_number, publisher_id, check_out, check_in, days_out, status, "
-            "campaign_flag, data_flag, handover, load_id) SELECT map_number, publisher_id, check_out, check_in, "
-            "days_out, status, campaign_flag, data_flag, handover, ? FROM temp.new_assignments",
+            "campaign_flag, data_flag, handover, checkout_role, load_id) SELECT map_number, publisher_id, "
+            "check_out, check_in, days_out, status, campaign_flag, data_flag, handover, checkout_role, ? "
+            "FROM temp.new_assignments",
             (load,),
         )
     review = conn.execute("SELECT count(*) FROM temp.new_assignments WHERE status = 'needs_review'").fetchone()[0]
@@ -569,12 +589,14 @@ def _run(conn, files: InboxFiles, names: _Names, reliable_from: date, as_of: dat
         preview.sources.append(change)
         preview.history_problems = sum(p.severity == RED for p in problems)
         preview.history_assumed = len(problems) - preview.history_problems
-        preview.unmatched_names = len(names.unmatched)
-        preview.unmatched_rows = sum(n for n, _ in names.unmatched.values())
+        open_names = names.open_names()
+        preview.unmatched_names = len(open_names)
+        preview.unmatched_rows = sum(names.unmatched[n][0] for n in open_names)
     _derive(conn, reliable_from)
     _handover_notes(conn)
     preview.pending = conn.execute("SELECT count(*) FROM pending_from_status").fetchone()[0]
     preview.new_people = names.new_people
+    preview.moved_back = len(names.moved_back)
     return preview
 
 
@@ -643,6 +665,8 @@ def apply_import(
                 return result
             for name, (rows, seen) in names.unmatched.items():
                 store.set_unmatched(name, seen, rows)
+            for pid in names.moved_back:
+                store.move_back(pid)
             result.applied = True
             for source in result.sources:
                 log.info("%s: %s %s", source.kind, source.counts, source.facts)

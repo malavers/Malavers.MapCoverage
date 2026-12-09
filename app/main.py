@@ -1,6 +1,7 @@
 """FastAPI app. Run: uvicorn app.main:app --reload, then open http://127.0.0.1:8000.
 
-Routes here open coverage.db only. Only the Groups and Import routes (later) may use core.identity (brief 2a).
+Routes here open coverage.db only and never import core.identity (brief 2a). Names to match on the Import screen
+go through core.ingest.names, which is allow-listed.
 The Vault routes go through core.vault, which copies both databases as sealed bytes and never reads a name.
 The passphrase is taken from the form, used, and dropped: never logged, stored or sent back to the page.
 """
@@ -24,6 +25,7 @@ from core.config import Config, load_config
 from core.freshness import read_freshness
 from core.ingest.detect import LABELS
 from core.ingest.history_checks import folder_problems
+from core.ingest.names import names_to_match, save_choices
 from core.ingest.pipeline import apply_import, find_exports, inbox_fingerprint, preview_import
 from core.inspector import inspect_paths
 from core.settings import AppSettings, SettingsError, check_url, load_settings, save_settings
@@ -37,8 +39,9 @@ VAULT_ACCOUNT = "Map Coverage vault"  # the Bitwarden item's username, so the ex
 # While the app is being built: the next build step, shown after an import with a name-free summary to paste to
 # Claude. Set to None once the app is finished. Claude updates it as the build moves on.
 BUILD_NOTE: str | None = (
-    "Next build step (Claude): matching unmatched names on the Import screen (alias to a person, former or "
-    "visitor, or ignore). Then: map-name typo cleaning, service day per check-out, Campaigns screen."
+    "Names to match is built: choose for each unmatched name below, then import the map history again so the "
+    "choices apply. Next build step (Claude): map-name typo cleaning, service day per check-out, then the "
+    "Campaigns screen."
 )
 
 
@@ -259,6 +262,7 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             older=pickup.older(found),
             labels=LABELS,
             host=settings.deckhand_host,
+            names=names_to_match(cfg.identity_dir, cfg.app_mode),
             max_age=pickup.MAX_AGE_DAYS,
             preview=preview,
             fingerprint=fingerprint,
@@ -459,6 +463,26 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         except OSError:
             result.notes.append("Some inbox files could not be sent to the Recycle Bin; delete them by hand.")
         return import_page(request, preview=result)
+
+    @app.post("/import/names", response_class=HTMLResponse)
+    async def import_names(request: Request):
+        if cfg.is_demo:
+            return import_page(request, error="Demo mode has no names to match.")
+        form = await request.form()
+        choices = {
+            int(k.removeprefix("choice_")): str(v)
+            for k, v in form.items()
+            if k.startswith("choice_") and k.removeprefix("choice_").isdigit()
+        }
+        saved, problems = save_choices(cfg.identity_dir, choices, cfg.app_mode)
+        if problems:
+            return import_page(request, error=f"Saved {saved}; not saved: " + "; ".join(problems))
+        if not saved:
+            return import_page(request, error="Nothing saved. Choose for at least one name.")
+        return import_page(
+            request,
+            message=f"Saved {saved} choice{'' if saved == 1 else 's'}. They apply at the next map history import.",
+        )
 
     @app.post("/import/explore-campaigns", response_class=HTMLResponse)
     def import_explore_campaigns(request: Request):

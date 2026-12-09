@@ -219,3 +219,50 @@ def test_handovers_become_map_notes(tmp_path: Path):
     ).fetchall()
     conn.close()
     assert again == notes  # re-import keeps the same notes
+
+
+def test_name_choices_apply_at_the_next_history_import(env):
+    from core.ingest.names import names_to_match, save_choices
+
+    no_person = "SELECT count(*) FROM assignments WHERE publisher_id IS NULL AND checkout_role IS NULL"
+    first = _apply(env)
+    before = _count(env, no_person)
+    listed = names_to_match(env["identity"])
+    assert len(listed.rows) == first.unmatched_names >= 8 and listed.members
+    role, moved, later = listed.rows[:3]
+    choices = {role["key"]: "role:co", moved["key"]: "moved", later["key"]: "", 999: "role:co"}
+    saved, problems = save_choices(env["identity"], choices)
+    assert saved == 2 and problems == ["Row 999: unknown unmatched-name key."]
+
+    again = _apply(env)
+    assert again.unmatched_names == first.unmatched_names - 2
+    assert _count(env, "SELECT count(*) FROM assignments WHERE checkout_role = 'co'") == role["rows"]
+    assert (
+        _count(env, "SELECT count(*) FROM assignments WHERE checkout_role IS NOT NULL AND publisher_id IS NOT NULL")
+        == 0
+    )
+    assert _count(env, no_person) == before - role["rows"] - moved["rows"]
+    after = names_to_match(env["identity"])
+    assert len(after.rows) == len(listed.rows) - 2 and len(after.moved) == 1  # a moved person is a merge target
+
+
+def test_a_moved_person_on_the_groups_page_again_has_moved_back(env):
+    from core.ingest.names import names_to_match, save_choices
+
+    _apply(env)
+    world = env["world"]
+    first_former = next(p for p in world.people if p.former)
+    key = next(r["key"] for r in names_to_match(env["identity"]).rows if r["name"] == first_former.name)
+    assert save_choices(env["identity"], {key: "moved"}) == (1, [])
+    assert len(names_to_match(env["identity"]).moved) == 1
+
+    people = [replace(p, group_no=1, former=False) if p.key == first_former.key else p for p in world.people]
+    for f in env["inbox"].iterdir():
+        if f.suffix == ".html":
+            f.unlink()
+    write_groups(replace(world, people=people), env["inbox"])
+    preview = _preview(env)
+    assert preview.moved_back == 1 and "moved back: 1" in preview.summary_text()
+    assert len(names_to_match(env["identity"]).moved) == 1  # a preview changes nothing
+    assert _apply(env).moved_back == 1
+    assert names_to_match(env["identity"]).moved == []

@@ -337,3 +337,35 @@ def test_import_preview_then_apply_deletes_the_files(cfg, monkeypatch):
     assert "What next" in done.text and 'href="/vault"' in done.text and "Copy summary for Claude" in done.text
     assert "import applied:" in done.text and "unmatched history names" in done.text
     assert [b.name for b in binned] == ["notes.txt"]  # the unused file; the imported ones were deleted
+
+
+def test_names_to_match_after_an_import(cfg, monkeypatch):
+    import re
+
+    from core.demo.exports import write_all
+    from core.demo.world import build_world
+
+    write_all(build_world(), cfg.inbox_dir)
+    monkeypatch.setattr("core.pickup._recycle", lambda paths: None)
+    use = [f.name for f in cfg.inbox_dir.iterdir()]
+    client = TestClient(create_app(cfg))
+    page = client.post("/import/preview", data={"use": use})
+    fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', page.text).group(1)
+    done = client.post("/import/apply", data={"fingerprint": fingerprint, "use": use})
+    assert 'href="#names"' in done.text and "Names to match (" in done.text
+    keys = re.findall(r'name="choice_(\d+)"', done.text)
+    assert len(keys) >= 8 and "Role: CO" in done.text and "Moved (no longer" in done.text and "Hide names" in done.text
+
+    nothing = client.post("/import/names", data={})
+    assert "Nothing saved" in nothing.text
+    saved = client.post("/import/names", data={f"choice_{keys[0]}": "role:co", f"choice_{keys[1]}": "moved"})
+    assert "Saved 2 choices" in saved.text
+    assert len(re.findall(r'name="choice_(\d+)"', saved.text)) == len(keys) - 2
+
+
+def test_names_to_match_in_demo_mode(cfg):
+    demo_cfg = replace(cfg, app_mode="demo")
+    make_demo(demo_cfg.demo_db)
+    client = TestClient(create_app(demo_cfg))
+    assert "Names to match" not in client.get("/import").text
+    assert "Demo mode has no names" in client.post("/import/names", data={}).text

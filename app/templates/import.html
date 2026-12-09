@@ -194,8 +194,9 @@
       </div>
       {% if preview.history_problems %}<p class="alert bad">{{ preview.history_problems }} red history problem{{ "" if preview.history_problems == 1 else "s" }}: those rows are not used until fixed in Deckhand (the import still runs). Check ticked lists them.</p>{% endif %}
       {% if preview.history_assumed %}<p class="warn">{{ preview.history_assumed }} yellow: used with an assumption (handover, or a duplicate copy ignored). Fixing is optional.</p>{% endif %}
-      {% if preview.unmatched_names %}<p class="warn">{{ preview.unmatched_names }} name{{ "" if preview.unmatched_names == 1 else "s" }} in the history not matched to a group member ({{ preview.unmatched_rows }} rows). The rows are kept; matching them comes next.</p>{% endif %}
+      {% if preview.unmatched_names %}<p class="warn">{{ preview.unmatched_names }} name{{ "" if preview.unmatched_names == 1 else "s" }} in the history not matched to a group member ({{ preview.unmatched_rows }} rows). The rows are kept; match them under <a href="#names">Names to match</a>.</p>{% endif %}
       {% if preview.pending %}<p class="alert info">{{ preview.pending }} map{{ "" if preview.pending == 1 else "s" }} pending: checked out after the history was downloaded.</p>{% endif %}
+      {% if preview.moved_back %}<p class="muted">{{ preview.moved_back }} {{ "person" if preview.moved_back == 1 else "people" }} marked Moved {{ "is" if preview.moved_back == 1 else "are" }} on the groups page or a schedule again: moved back.</p>{% endif %}
       {% if preview.new_people %}<p class="muted">{{ preview.new_people }} new {{ "person" if preview.new_people == 1 else "people" }} from the groups page or schedules.</p>{% endif %}
       {% for note in preview.notes %}<p class="muted">{{ note }}</p>{% endfor %}
       {% if preview.applied %}
@@ -237,6 +238,60 @@
       {% endif %}
     </div>
   </section>
+
+  {% if names and names.rows %}
+  <section class="card step-section" id="names">
+    <span class="num">!</span>
+    <div>
+      <div class="card-head">
+        <h3>Names to match ({{ names.rows | length }} left)</h3>
+        <button type="button" class="secondary" id="hide-names" aria-pressed="false">Hide names</button>
+      </div>
+      <p>Names in the map history that match no group member. Choose for each, then <strong>Save choices</strong>.
+        Choices are kept with the names on this laptop and apply at the next map history import.</p>
+      <form method="post" action="/import/names">
+      <table class="names-table">
+        <thead><tr><th>Name in history</th><th class="num">Rows</th><th class="num">First seen</th><th>Choice</th></tr></thead>
+        <tbody>
+        {% for r in names.rows %}
+          <tr><td><span class="pname">{{ r.name }}</span></td>
+            <td class="num">{{ r.rows }}</td>
+            <td class="num">{{ r.first_seen }}</td>
+            <td><select name="choice_{{ r.key }}" aria-label="Choice for row {{ loop.index }}">
+                <option value="">Choose…</option>
+                <option value="moved">Moved (no longer in this congregation)</option>
+                <optgroup label="Role, not a person">
+                  {% for code, label in names.roles.items() %}<option value="role:{{ code }}">Role: {{ label }}</option>{% endfor %}
+                </optgroup>
+                <optgroup label="Merge into">
+                  {% for pid, member in names.members %}
+                  <option value="merge:{{ pid }}" {{ "selected" if pid == r.suggested }} class="pname">{{ member }}</option>
+                  {% endfor %}
+                </optgroup>
+                {% if names.moved %}<optgroup label="Merge into (moved)">
+                  {% for pid, member in names.moved %}<option value="merge:{{ pid }}" class="pname">{{ member }}</option>{% endfor %}
+                </optgroup>{% endif %}
+              </select>
+              {% if r.suggested %}<span class="muted">suggested</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <div class="buttons"><button>Save choices</button></div>
+      </form>
+      <p class="definition"><strong>Merge into</strong>: another spelling of a person already known; their rows count
+        for that person. <strong>Moved</strong>: a person no longer in this congregation; kept so their past work still
+        counts, and marked as moved back if they appear on the groups page or a schedule again. <strong>Role</strong>: a role title, not a person; those check-outs count as that
+        role's work (CO: CO visit work). Choose… leaves a name for later.</p>
+      <script>
+        document.getElementById("hide-names").addEventListener("click", (e) => {
+          const hidden = document.getElementById("names").classList.toggle("masked");
+          e.target.textContent = hidden ? "Show names" : "Hide names";
+          e.target.setAttribute("aria-pressed", hidden);
+        });
+      </script>
+    </div>
+  </section>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}
