@@ -96,3 +96,10 @@ def test_the_early_0004_column_is_renamed(tmp_path):
     cols = {r[1] for r in conn.execute("PRAGMA table_info(assignments)")}
     conn.close()
     assert "checkout_role" in cols and "role_work" not in cols
+
+
+def test_group_labels_use_the_standard_form(tmp_path: Path):
+    conn = open_coverage(tmp_path / "coverage.db")
+    labels = {r["group_key"]: r["label"] for r in conn.execute("SELECT group_key, label FROM group_labels")}
+    assert labels["WED"] == "Group: Wednesday"
+    assert labels["SUN"] == "Group: Sunday"

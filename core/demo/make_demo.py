@@ -143,7 +143,7 @@ def _fill(conn: sqlite3.Connection, world: World) -> None:
     for group_no in world.group_numbers:
         conn.execute(
             "INSERT INTO group_labels (group_key, label, short_label, sort_order, valid_from) VALUES (?, ?, ?, ?, ?)",
-            (f"SAT-{group_no}", f"Saturday Group {group_no}", f"Sat G{group_no}", 30 + group_no, reliable),
+            (f"SAT-{group_no}", f"Group: {group_no}", f"G{group_no}", 30 + group_no, reliable),
         )
 
 

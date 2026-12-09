@@ -124,7 +124,7 @@ def test_group_moves_are_dated_rows(env):
     write_groups(replace(world, people=people), env["inbox"])
     files, _, _ = find_exports(env["inbox"])
     result = _apply(env, files=replace(files, history=None, status=None, schedules=()), as_of=later)
-    assert result.source("groups").counts == {"joined": 0, "moved": 1, "left": 1}
+    assert result.source("groups").counts == {"joined": 0, "moved": 1, "role_changed": 0, "left": 1}
     assert _count(env, "SELECT count(*) FROM group_membership WHERE valid_to IS NOT NULL") == 2
     assert _count(env, f"SELECT count(*) FROM group_membership WHERE valid_from = '{later}'") == 1
 

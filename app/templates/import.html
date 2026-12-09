@@ -176,7 +176,7 @@
     "added": "new check-outs", "returned": "returned", "changed": "corrections", "removed": "removed",
     "new_maps": "new maps", "renamed": "renamed", "changed_state": "changed in or out",
     "new_days": "new days", "changed_days": "changed days",
-    "joined": "joined", "moved": "moved group", "left": "left"} %}
+    "joined": "joined", "moved": "moved group", "role_changed": "leader role changed", "left": "left"} %}
   <section class="card step-section stage {{ stages[1].state }}" id="stage-2">
     <span class="num">{{ "✓" if stages[1].state == "done" else 2 }}</span>
     <div>
@@ -299,6 +299,35 @@
         {% endif %}
 
         {% if previewing and names.rows %}{{ names_card(names, True) }}{% endif %}
+
+        {% if review and (review.names_new or review.names_done) %}
+        <div class="result yellow{{ ' decided' if not review.names_new }}" id="map-names"><div class="head"><span class="count">{{ review.names_new | length }}</span>
+          <b>2.5 Map names to check</b><span class="state" id="mn-state">{{ "decided ✓" if not review.names_new else "choose each" }}</span></div>
+          <div class="body">
+          {% if review.names_new %}
+            <p>These map names may have a typo. Nothing is changed here: fix the name in Deckhand and the next import brings it in.</p>
+            <table class="problems">
+              <thead><tr><th>Map</th><th>Name now</th><th>Proposed</th><th>Why</th><th class="act">Choice</th></tr></thead>
+              <tbody>
+              {% for r in review.names_new %}
+                <tr class="problem-yellow mn-row"><td class="map-no">{{ r.problem.map_number }}</td><td>{{ r.problem.name }}</td>
+                  <td><b>{{ r.problem.proposed }}</b></td><td>{{ r.problem.reason }}</td>
+                  <td class="act">{% for a, label in r.actions %}<label class="nowrap"><input type="radio" name="mn_{{ r.index }}" value="{{ a }}"> {{ label }}</label><br>{% endfor %}</td></tr>
+              {% endfor %}
+              </tbody>
+            </table>
+          {% else %}<p class="muted">Nothing new: every flagged map name was decided at an earlier import.</p>{% endif %}
+          {% if review.names_done %}
+            <details class="earlier"><summary>{{ review.names_done | length }} decided earlier</summary>
+            <table class="problems"><tbody>
+            {% for r in review.names_done %}
+              <tr><td class="map-no">{{ r.problem.map_number }}</td><td>{{ r.problem.name }}</td><td>{{ r.problem.proposed }}</td>
+                <td><select name="mn_{{ r.index }}">{% for a, label in r.actions %}<option value="{{ a }}" {{ "selected" if a == r.decision }}>{{ label }}</option>{% endfor %}</select></td></tr>
+            {% endfor %}
+            </tbody></table></details>
+          {% endif %}
+          </div></div>
+        {% endif %}
       </form>
       {% endif %}
 
@@ -431,6 +460,12 @@
     if ($("#review-form .n-pick")) {
       if (namesLeft) open.push(`Names (2.4): ${namesLeft} still on Choose…`);
       setPill($("#n-state"), !namesLeft, `${namesLeft} to choose`);
+    }
+    const mnRows = $$("#map-names .mn-row");
+    if (mnRows.length) {
+      const left = mnRows.filter((tr) => !tr.querySelector("input:checked")).length;
+      if (left) open.push(`Map names (2.5): ${left} still to choose`);
+      setPill($("#mn-state"), !left, `${left} to choose`);
     }
     const ready = open.length === 0;
     $("#import-btn").disabled = !ready;

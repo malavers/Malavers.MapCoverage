@@ -24,9 +24,10 @@ from app.import_flow import decide, export_rows, review, stages
 from core import edge, pickup, window_layout
 from core.config import Config, load_config
 from core.freshness import read_freshness
-from core.ingest.decisions import load_decisions, save_decisions
+from core.ingest.decisions import load_decisions, prune_name_decisions, save_decisions
 from core.ingest.detect import LABELS
 from core.ingest.history_checks import folder_problems
+from core.ingest.map_names import folder_name_flags
 from core.ingest.names import names_to_match, save_choices
 from core.ingest.pipeline import apply_import, find_exports, inbox_fingerprint, preview_import
 from core.inspector import inspect_paths
@@ -271,7 +272,9 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             names=names,
             exports=export_rows(LABELS, last, [f for f in inbox_rows if f.kind], date.today()),
             stages=stages(inbox_count=len(inbox_rows), preview=preview),
-            review=review(problems, load_decisions(cfg.coverage_db)) if previewing else None,
+            review=review(problems, load_decisions(cfg.coverage_db), folder_name_flags(cfg.inbox_dir, use))
+            if previewing
+            else None,
             max_age=pickup.MAX_AGE_DAYS,
             preview=preview,
             fingerprint=fingerprint,
@@ -473,7 +476,8 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             return preview_page(request, use, error="The files changed since the preview. Here is a fresh preview.")
         # Review (decisions log, Import review redesign): every card decided, checked here as well as on the page.
         problems = folder_problems(cfg.inbox_dir, use)
-        decisions, open_items = decide(problems, load_decisions(cfg.coverage_db), form)
+        flags = folder_name_flags(cfg.inbox_dir, use)
+        decisions, open_items = decide(problems, load_decisions(cfg.coverage_db), form, flags)
         name_choices = {
             int(k.removeprefix("choice_")): str(v)
             for k, v in form.items()
@@ -491,6 +495,8 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         if decisions:
             save_decisions(cfg.coverage_db, decisions)
         result, blocked, _ = run_import(apply=True, use=use)
+        if result is not None and result.applied and flags is not None:
+            prune_name_decisions(cfg.coverage_db, flags)  # names no longer flagged need no decision
         if result is None or result.blocked:
             return import_page(request, use=use, error=" ".join(blocked))
         try:  # the inbox is a staging area for one import: clear what was not used (decisions log)

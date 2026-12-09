@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
-from core.ingest.decisions import actions_for, problem_key
+from core.ingest.decisions import MAP_NAME_ACTIONS, actions_for, name_flag_key, problem_key
 from core.ingest.history_checks import RED, YELLOW
 
 NUDGE_DAYS = 30  # an export last imported longer ago than this gets "worth a fresh one"
@@ -88,10 +88,16 @@ class Review:
     yellow_done: list[ReviewRow] = field(default_factory=list)
     red_new: list[ReviewRow] = field(default_factory=list)
     red_done: list[ReviewRow] = field(default_factory=list)
+    names_new: list[ReviewRow] = field(default_factory=list)  # 2.5 possible map-name typos (a NameFlag)
+    names_done: list[ReviewRow] = field(default_factory=list)
 
 
-def review(problems: list | None, remembered: dict[str, str]) -> Review:
+def review(problems: list | None, remembered: dict[str, str], flags: list | None = None) -> Review:
     out = Review()
+    for i, f in enumerate(flags or []):
+        key = name_flag_key(f)
+        row = ReviewRow(i, f, key, MAP_NAME_ACTIONS, remembered.get(key))
+        (out.names_done if row.decision else out.names_new).append(row)
     for i, p in enumerate(problems or []):
         key = problem_key(p)
         row = ReviewRow(i, p, key, actions_for(p), remembered.get(key))
@@ -103,15 +109,27 @@ def review(problems: list | None, remembered: dict[str, str]) -> Review:
     return out
 
 
-def decide(problems: list | None, remembered: dict[str, str], form) -> tuple[dict[str, str], list[str]]:
+def decide(
+    problems: list | None, remembered: dict[str, str], form, flags: list | None = None
+) -> tuple[dict[str, str], list[str]]:
     """The decisions the Review form makes, and what is still open (name-free sentences).
 
     form: y_mode / r_mode = all | select; tick_<i> = row ticked; act_<i> = the action chosen for row i (ticked new
     yellow rows, and any row decided earlier, which can be changed).
     """
-    rv = review(problems, remembered)
+    rv = review(problems, remembered, flags)
     decisions: dict[str, str] = {}
     open_items: list[str] = []
+    names_left = 0
+    for row in rv.names_new + rv.names_done:  # mn_<i>: the choice for map-name flag i
+        choice = form.get(f"mn_{row.index}")
+        if choice in {a for a, _ in row.actions}:
+            if choice != row.decision:
+                decisions[row.key] = choice
+        elif not row.decision:
+            names_left += 1
+    if names_left:
+        open_items.append(f"Map names (2.5): {names_left} still to choose")
     for row in rv.yellow_done + rv.red_done:
         choice = form.get(f"act_{row.index}")
         if choice in {a for a, _ in row.actions} and choice != row.decision:

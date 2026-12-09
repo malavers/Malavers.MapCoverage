@@ -29,6 +29,13 @@ ACTIONS = {  # problem kind -> choices offered for a yellow row, first = the ass
     ],
 }
 RED_ACTIONS = [("exclude", "Exclude")]
+# A possible map-name typo (card 2.5): a choice per flag, remembered for that exact name, so a name fixed in
+# Deckhand arrives as a new name and is not asked about again unless it is still flagged.
+MAP_NAME_ACTIONS = [("noted", "Noted: I'll fix it in Deckhand"), ("not_typo", "Not a typo")]
+
+
+def name_flag_key(flag) -> str:
+    return f"map_name|{flag.map_number}|{flag.name}"
 
 
 def problem_key(p: Problem) -> str:
@@ -49,6 +56,23 @@ def load_decisions(coverage_path: Path) -> dict[str, str]:
     conn = open_coverage(coverage_path)
     try:
         return {r[0]: r[1] for r in conn.execute("SELECT problem_key, decision FROM row_decisions")}
+    finally:
+        conn.close()
+
+
+def prune_name_decisions(coverage_path: Path, flags: list) -> int:
+    """Drop map-name decisions whose name a newer import no longer flags (Michael, 9 December 2026).
+    Only call with the flags of an import that included a status or history. Returns how many went."""
+    keep = {name_flag_key(f) for f in flags}
+    conn = open_coverage(coverage_path)
+    try:
+        with conn:
+            stale = [
+                r[0] for r in conn.execute("SELECT problem_key FROM row_decisions WHERE problem_key LIKE 'map_name|%'")
+            ]
+            gone = [k for k in stale if k not in keep]
+            conn.executemany("DELETE FROM row_decisions WHERE problem_key = ?", [(k,) for k in gone])
+        return len(gone)
     finally:
         conn.close()
 

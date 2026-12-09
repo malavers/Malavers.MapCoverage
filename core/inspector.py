@@ -9,7 +9,8 @@ every person masked (Name-A, Name-B, ...). It never prints a real name:
 - Title and footer rows, unknown sheets and free text are printed as shapes (`text(2 words, 13 chars)`) unless they
   match a known pattern ("Report Generated: <date>") or use only a few known words ("Map History").
 - Before anything is printed, every person value and each of its words (5+ letters) is searched for in the output
-  and masked if found, with a note.
+  and masked if found, with a note. Role words (Overseer, Servant, Assistant, ...) and words that appear in map names
+  are not masked on their own (Michael, 9 December 2026): they are not people. A whole person value still is.
 
 Unmatched-name counts need identity.db, which this command does not open; they come with the import screen.
 """
@@ -31,6 +32,7 @@ from core.ingest import groups_html, history, history_checks, schedule, status
 from core.ingest.common import FormatError, parse_dmy
 
 PERSON_COLUMNS = {"Publisher", "Assigned", "Conductor"}
+MAP_NAME_COLUMNS = {"Name", "Map Name"}  # history and status: map names, printed
 VALUE_COLUMNS = {
     "history": {"Number", "Name", "Campaign"},  # Name is the map name in this export
     "status": {"Map No.", "Map Type", "Map Name", "Count", "In", "Out"},
@@ -101,11 +103,18 @@ def safe_text(value: object) -> str:
     return shape(s)
 
 
+ROLE_WORDS = ("overseer", "servant", "assistant", "elder", "pioneer", "circuit")
+
+
 @dataclass
 class Masker:
     """Consistent stand-ins for people across the whole run, and the final guard."""
 
     labels: dict[str, str] = field(default_factory=dict)
+    allowed: set[str] = field(default_factory=lambda: set(ROLE_WORDS))  # lower-case words never masked on their own
+
+    def allow_words(self, value: object) -> None:
+        self.allowed.update(w.lower() for w in re.findall(r"[^\W\d_]+", str(value)))
 
     def mask(self, value: object) -> str:
         s = " ".join(str(value).split())
@@ -131,7 +140,7 @@ class Masker:
         terms = set()
         for value in self.labels:
             terms.add(value)
-            terms.update(w for w in re.findall(r"[^\W\d_]+", value) if len(w) >= 5)
+            terms.update(w for w in re.findall(r"[^\W\d_]+", value) if len(w) >= 5 and w.lower() not in self.allowed)
         hits = 0
         for term in sorted(terms, key=len, reverse=True):
             pattern = re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", re.IGNORECASE)
@@ -184,6 +193,9 @@ def _describe_column(heading: str, values: list[object], kind: str, masker: Mask
     kind_text = ", ".join(f"{k} {n}" for k, n in kinds.most_common())
     lines = [f"    {heading}: {kind_text}"]
     filled = [v for v in values if _cell_kind(v) != "blank"]
+    if heading in MAP_NAME_COLUMNS:
+        for v in filled:
+            masker.allow_words(v)
     if heading in PERSON_COLUMNS:
         for v in filled:
             masker.remember(v)
@@ -319,7 +331,8 @@ def inspect_html(path: Path, masker: Masker) -> tuple[str, list[str]]:
             shapes = Counter(person_shape(t) for el, t in items if _path(el) == where)
             lines.append(f"      {n} in {where}: " + "; ".join(f"{s} {c}" for s, c in shapes.most_common(4)))
     try:
-        groups = groups_html.parse_groups(path)
+        roles = groups_html.parse_group_roles(path)
+        groups = {g: [n for n, _ in people] for g, people in roles.items()}
     except FormatError as exc:
         lines.append(f"  parser: FAILED: {exc}")
         return "groups", lines
@@ -330,7 +343,9 @@ def inspect_html(path: Path, masker: Masker) -> tuple[str, list[str]]:
             everyone[m] += 1
     lines.append(f"  parser: {len(groups)} groups")
     for no, members in sorted(groups.items()):
-        lines.append(f"    Group {no}: {len(members)} people")
+        found = Counter(r for _, r in roles[no] if r)
+        leaders = ", ".join(f"{r} {found[r]}" for r in groups_html.LEADER_ROLES if found[r]) or "no leaders"
+        lines.append(f"    Group {no}: {len(members)} people; leaders: {leaders}")
     lines.append(
         f"  total {sum(everyone.values())}, distinct {len(everyone)}, "
         f"in more than one group {sum(1 for n in everyone.values() if n > 1)}"

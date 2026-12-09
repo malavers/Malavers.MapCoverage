@@ -26,7 +26,9 @@ _DAY_NAMES = {
     "Fri": "Friday",
     "Sun": "Sunday",
 }
-_ROLE_TAGS = ("[Servant]", "[Elder]", "[Pioneer]")  # ignored by the parser (brief section 4)
+# Role tags by position in the world (stable when people move): leaders (Overseer, Servant, Assistant) and two the
+# parser drops. Decisions log 2026-12-09.
+_ROLE_TAGS = {0: "[Overseer]", 5: "[Servant]", 1: "[Assistant]", 6: "[Assistant]", 3: "[Elder]", 8: "[Pioneer]"}
 
 
 def dmy(day: date | None) -> str:
@@ -156,8 +158,10 @@ def write_groups(world: World, folder: Path) -> Path:
             f'<div class="col text-primary pt-2 mb-0 large-x"><span class="d-block text-truncate fw-bold">'
             f"Group {group_no}</span></div></div>"
         )
-        for i, p in enumerate(q for q in world.people if q.group_no == group_no):
-            tag = f" {_ROLE_TAGS[i % len(_ROLE_TAGS)]}" if i % 3 == 0 else ""
+        for i, p in enumerate(world.people):
+            if p.group_no != group_no:
+                continue
+            tag = f" {_ROLE_TAGS[i % 10]}" if i % 10 in _ROLE_TAGS else ""
             parts.append(f'<div class="row"><div class="col"><span>{p.name}{tag}</span></div></div>')
         parts.append("</div>")
     parts.append("</body></html>")

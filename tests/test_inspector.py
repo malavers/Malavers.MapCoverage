@@ -36,7 +36,7 @@ def test_reports_each_file_kind_headings_and_checks(demo):
     assert "headings on row 2: Number | Name | Publisher | Check-out | Check-in | Campaign" in output
     assert "footer: Report Generated: 5/12/2026 2:33:14 am" in output
     assert "people column:" in output and "Name-A" in output
-    assert "parser: 5 groups" in output and "[Servant]" in output
+    assert "parser: 5 groups" in output and "[Servant]" in output and "people; leaders: " in output
     assert "check-in before check-out" in output
     assert "history vs status:" in output
     assert "FAILED" not in output and "MISSING" not in output
@@ -106,3 +106,16 @@ def test_missing_inbox_is_created(tmp_path: Path, monkeypatch, capsys):
     monkeypatch.setattr(config, "load_config", lambda: replace(base, private_dir=tmp_path / "p"))
     assert main([]) == 0
     assert (tmp_path / "p" / "inbox").is_dir() and "created the inbox" in capsys.readouterr().out
+
+
+def test_role_words_and_map_name_words_are_not_masked():
+    from core.inspector import Masker
+
+    masker = Masker()
+    masker.remember("Circuit Overseer")  # a role title in a people column
+    masker.remember("Pat Hillcrest")
+    masker.allow_words("City: Hillcrest (Main St.)")
+    text, hits = masker.guard("tags [Overseer] 3; map City: Hillcrest (Main St.); Pat Hillcrest; Circuit Overseer")
+    assert "[Overseer] 3" in text and "City: Hillcrest" in text
+    assert "Pat Hillcrest" not in text and "Circuit Overseer" not in text  # whole person values stay masked
+    assert hits == 2

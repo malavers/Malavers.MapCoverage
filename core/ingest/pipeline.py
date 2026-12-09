@@ -30,7 +30,7 @@ from core.identity import IdentityStore, open_identity, open_identity_readonly
 from core.ingest.common import FormatError
 from core.ingest.decisions import problem_key
 from core.ingest.detect import LABELS, detect_kind
-from core.ingest.groups_html import parse_groups
+from core.ingest.groups_html import parse_group_roles
 from core.ingest.history import parse_history
 from core.ingest.history_checks import RED, find_handovers, find_problems
 from core.ingest.schedule import parse_schedule
@@ -38,7 +38,17 @@ from core.ingest.status import StatusExport, parse_status
 from core.logs import add_file_log, get_logger
 from core.text import normalise_name
 
-_MAP_NAME = re.compile(r"^(City|SemiRural|Township|Rural)\s*-\s*(.+?)\s+\d+\s*$")  # assumed wording
+# Real wording (inspect, 9 December 2026): "City: Drayton (Parker St.)", "Rural: Nobby to Clifton". Type before the
+# colon, place before the brackets. The demo's older form "City - Drayton 12" still reads.
+_MAP_NAME = re.compile(r"^(City|SemiRural|Township|Rural)\s*[:\-]\s*(.+?)(?:\s*\([^)]*\)|\s+\d+)?\s*$")
+
+
+def map_place(name: str) -> tuple[str | None, str | None]:
+    """(locality_type, place) from a map name, or (None, None) when it does not follow the pattern."""
+    match = _MAP_NAME.match(" ".join(name.split()))
+    return (match.group(1), match.group(2)) if match else (None, None)
+
+
 REMOVED_LIMIT = (10, 0.05)  # refuse a history missing more than max(10, 5%) of the stored rows
 
 
@@ -242,25 +252,40 @@ def _publisher(conn, pid: str | None) -> None:
 
 def _groups(conn, path: Path, names: _Names, as_of: date) -> SourceChange:
     _not_older(conn, "groups", as_of)
-    groups = parse_groups(path)
-    new = {names.person(n): g for g, people in sorted(groups.items()) for n in people}
+    groups = parse_group_roles(path)
+    new = {names.person(n): g for g, people in sorted(groups.items()) for n, _ in people}
+    roles = {names.person(n): r for people in groups.values() for n, r in people}
     current = {
-        r[0]: (r[1], r[2])
-        for r in conn.execute("SELECT publisher_id, group_no, valid_from FROM group_membership WHERE valid_to IS NULL")
+        r[0]: (r[1], r[2], r[3])
+        for r in conn.execute(
+            "SELECT publisher_id, group_no, valid_from, group_role FROM group_membership WHERE valid_to IS NULL"
+        )
     }
+    # The first groups page read with roles fills them into the open rows, so leaders reach back in time.
+    first_roles = conn.execute("SELECT count(*) FROM group_membership WHERE group_role IS NOT NULL").fetchone()[0] == 0
+    if first_roles and current:
+        for pid, (g, since, _) in current.items():
+            if new.get(pid) == g and roles.get(pid):
+                conn.execute(
+                    "UPDATE group_membership SET group_role = ? WHERE publisher_id = ? AND valid_from = ?",
+                    (roles[pid], pid, since),
+                )
+                current[pid] = (g, since, roles[pid])
     joined = [p for p in new if p not in current]
     moved = [p for p in new if p in current and current[p][0] != new[p]]
+    role_changed = [p for p in new if p in current and current[p][0] == new[p] and current[p][2] != roles.get(p)]
     left = [p for p in current if p not in new]
     change = SourceChange(
         "groups",
         [path.name],
         as_of,
-        {"joined": len(joined), "moved": len(moved), "left": len(left)},
-        {"groups": len(groups), "people": len(new)},
+        {"joined": len(joined), "moved": len(moved), "role_changed": len(role_changed), "left": len(left)},
+        {"groups": len(groups), "people": len(new), "leaders": sum(1 for p in new if roles.get(p))},
     )
-    load = _load(conn, "groups", path, as_of, len(new), len(joined) + len(moved) + len(left))
+    changes = len(joined) + len(moved) + len(role_changed) + len(left)
+    load = _load(conn, "groups", path, as_of, len(new), changes)
     day, day_before = as_of.isoformat(), (as_of - timedelta(days=1)).isoformat()
-    for pid in moved + left:
+    for pid in moved + role_changed + left:
         since = current[pid][1]
         if since == day:  # a second groups page the same day replaces the first
             conn.execute("DELETE FROM group_membership WHERE publisher_id = ? AND valid_from = ?", (pid, since))
@@ -269,19 +294,19 @@ def _groups(conn, path: Path, names: _Names, as_of: date) -> SourceChange:
                 "UPDATE group_membership SET valid_to = ? WHERE publisher_id = ? AND valid_from = ?",
                 (day_before, pid, since),
             )
-    for pid in joined + moved:
+    for pid in joined + moved + role_changed:
         _publisher(conn, pid)
         conn.execute(
-            "INSERT INTO group_membership (publisher_id, group_no, valid_from, basis, load_id) "
-            "VALUES (?, ?, ?, 'confirmed', ?)",
-            (pid, new[pid], day, load),
+            "INSERT INTO group_membership (publisher_id, group_no, valid_from, basis, load_id, group_role) "
+            "VALUES (?, ?, ?, 'confirmed', ?, ?)",
+            (pid, new[pid], day, load, roles.get(pid)),
         )
     for group_no in groups:
         key = f"SAT-{group_no}"
         conn.execute(
             "INSERT INTO group_labels (group_key, label, short_label, sort_order, valid_from) "
             "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM group_labels WHERE group_key = ?)",
-            (key, f"Saturday Group {group_no}", f"Sat G{group_no}", 30 + group_no, day, key),
+            (key, f"Group: {group_no}", f"G{group_no}", 30 + group_no, day, key),
         )
     return change
 
@@ -309,7 +334,7 @@ def _status(conn, path: Path, status: StatusExport, names: _Names, as_of: date) 
     )
     load = _load(conn, "status", path, as_of, len(rows), new_maps + renamed + moved)
     for row, _ in rows:
-        match = _MAP_NAME.match(row.map_name)
+        locality, place = map_place(row.map_name)
         conn.execute(
             "INSERT INTO maps (map_number, map_type, locality_type, place, map_name, in_coverage) "
             "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (map_number) DO UPDATE SET map_type = excluded.map_type, "
@@ -318,8 +343,8 @@ def _status(conn, path: Path, status: StatusExport, names: _Names, as_of: date) 
             (
                 row.map_number,
                 row.map_type,
-                match.group(1) if match else None,
-                match.group(2) if match else None,
+                locality,
+                place,
                 row.map_name,
                 int(row.in_coverage),
             ),
@@ -410,6 +435,28 @@ _KEYED = """
            row_number() OVER (PARTITION BY map_number, check_out ORDER BY check_in, publisher_id) k
     FROM {table}
 """
+
+
+def _history_map_names(conn, history, as_of: date) -> None:
+    """The newest import's map names win (Michael, 9 December 2026): a history newer than the last status (same day:
+    the status wins) renames maps it lists; maps the status does not list are added. Name from the latest check-out."""
+    newest: dict[str, str] = {}
+    for r in sorted(history, key=lambda r: r.check_out):
+        newest[r.map_number] = r.map_name
+    status_as_of = conn.execute("SELECT max(data_as_of) FROM data_loads WHERE source_type = 'status'").fetchone()[0]
+    rename = status_as_of is None or as_of.isoformat() > status_as_of
+    for number, name in sorted(newest.items()):
+        locality, place = map_place(name)
+        conn.execute(
+            "INSERT INTO maps (map_number, map_name, locality_type, place, in_coverage) VALUES (?, ?, ?, ?, 1) "
+            + (
+                "ON CONFLICT (map_number) DO UPDATE SET map_name = excluded.map_name, "
+                "locality_type = excluded.locality_type, place = excluded.place"
+                if rename
+                else "ON CONFLICT (map_number) DO NOTHING"
+            ),
+            (number, name, locality, place),
+        )
 
 
 def _history(
@@ -505,12 +552,9 @@ def _history(
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         [(load, p.kind, p.row_no, p.map_number, _iso(p.check_out), _iso(p.check_in), p.severity) for p in problems],
     )
+    _history_map_names(conn, history, as_of)
     if added or removed or returned or changed:
         conn.execute("DELETE FROM assignments")
-        for number, name in sorted({(r.map_number, r.map_name) for r in history}):  # maps the status does not list
-            conn.execute(
-                "INSERT OR IGNORE INTO maps (map_number, map_name, in_coverage) VALUES (?, ?, 1)", (number, name)
-            )
         conn.execute(
             "INSERT INTO publishers (publisher_id) SELECT DISTINCT publisher_id FROM temp.new_assignments "
             "WHERE publisher_id IS NOT NULL AND publisher_id NOT IN (SELECT publisher_id FROM publishers)"
@@ -575,12 +619,67 @@ def _derive(conn, reliable_from: date) -> None:
         f"WHERE check_out >= ? AND group_no IS NULL AND check_out < (SELECT min(m.valid_from) {earliest})",
         (rf,),
     )
+    _derive_group_credit(conn, reliable_from)
     conn.execute(
         """
         UPDATE publishers SET
             first_seen = (SELECT min(check_out) FROM assignments a WHERE a.publisher_id = publishers.publisher_id),
             last_seen  = (SELECT max(check_out) FROM assignments a WHERE a.publisher_id = publishers.publisher_id)
         """
+    )
+
+
+_LEADER_PERIODS = """
+    SELECT d.publisher_id p, upper(d.service_day) k, d.valid_from f, coalesce(d.valid_to, '9999-12-31') t
+      FROM day_leaders d WHERE d.publisher_id IS NOT NULL
+    UNION ALL
+    SELECT m.publisher_id, 'SAT-' || m.group_no,
+           CASE WHEN m.valid_from = (SELECT min(e.valid_from) FROM group_membership e WHERE e.publisher_id =
+                m.publisher_id) AND :rf < m.valid_from THEN :rf ELSE m.valid_from END,
+           coalesce(m.valid_to, '9999-12-31')
+      FROM group_membership m WHERE m.group_role IS NOT NULL
+"""
+_SERVICE_DAY = {"MON": "Mon", "TUE": "Tue", "WED": "Wed", "THU": "Thu", "FRI": "Fri", "SUN": "Sun"}
+
+
+def _derive_group_credit(conn, reliable_from: date) -> None:
+    """Decisions log 2026-12-09: a check-out counts for the groups its person was a leader of while the map was held
+    (check-out to check-in; still out or check-in before check-out: the check-out date). Saturday leaders reach back
+    to group_reliable_from before their first groups page, like group_no. service_day is the one group's day, or NULL
+    when shared or none."""
+    rf = reliable_from.isoformat()
+    rows = conn.execute(
+        f"""
+        SELECT a.assignment_id, l.k
+          FROM assignments a
+          JOIN ({_LEADER_PERIODS}) l ON l.p = a.publisher_id AND l.f <= max(a.check_out, coalesce(a.check_in, ''))
+                                     AND l.t >= a.check_out
+          LEFT JOIN group_labels g ON g.group_key = l.k
+         WHERE a.check_out >= :rf
+         GROUP BY a.assignment_id, l.k
+         ORDER BY a.assignment_id, coalesce(min(g.sort_order), 999), l.k
+        """,
+        {"rf": rf},
+    ).fetchall()
+    led: dict[int, list[str]] = {}
+    for aid, key in rows:
+        led.setdefault(aid, []).append(key)
+    conn.execute(
+        "UPDATE assignments SET led_groups = NULL, service_day = NULL, group_credit = CASE "
+        "WHEN check_out < ? OR publisher_id IS NULL THEN 'unknown' ELSE 'non_leader' END",
+        (rf,),
+    )
+    conn.executemany(
+        "UPDATE assignments SET led_groups = ?, group_credit = ?, service_day = ? WHERE assignment_id = ?",
+        [
+            (
+                ",".join(keys),
+                "one" if len(keys) == 1 else "shared",
+                (_SERVICE_DAY.get(keys[0]) or "Sat") if len(keys) == 1 else None,
+                aid,
+            )
+            for aid, keys in led.items()
+        ],
     )
 
 
