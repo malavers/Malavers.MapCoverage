@@ -206,8 +206,7 @@ update this file at each `/end`.
 
 ## What's next
 
-1. **Michael, now** (2 min): **Save to vault** after the 9 December import (the vault file hasn't changed since
-   8 December), then commit and push it (or run `/end` again).
+1. **Done:** vault saved after the 9 December import (the app commits and pushes it itself).
 2. **Michael, ongoing:** use the Import page and bring feedback; tell Claude if a history import again reports
    hundreds of rows changed.
 3. **Claude, later: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
