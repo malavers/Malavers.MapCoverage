@@ -177,12 +177,22 @@ update this file at each `/end`.
   from close spellings only** (a shared surname pre-selected family members). 183 tests pass. Restart needed.
   **Next: a full review of the page with Michael.**
 
+- **9 December: Import review redesign built** (decisions log, "Import review redesign"; on top of checkpoint
+  `fddac5b`). Four stages: 1 Get exports, 2 Review (2.1 green What will change, with pending explained and what is
+  assumed; 2.2 yellow: Accept all or Select to change, per row Accept / Keep both or Keep dates as entered / Exclude;
+  2.3 red: Exclude all or Select to exclude; 2.4 Names to match with Not sure yet), 3 Import (disabled, with a list of
+  what is open; `decide()` in `app/import_flow.py` checks the same on the server), 4 Save to vault. One form posts
+  every decision with Import. Decisions remembered in `coverage.db` `row_decisions` (migration 0005; key
+  kind|map|check-out|check-in, no names) and applied by `_history` (exclude = `needs_review`, flag `excluded`; the
+  change check now compares row status too); rows decided earlier are collapsed with a count and can be changed.
+  184 tests pass. Restart needed. **Untested on real data.**
+
 ## What's next
 
 1. **Michael, next** (10 min): restart the app (new route), open Import, make the choices under **Names to match**
    (the CO's title: "Role: CO"), Save choices, then download and import the map history again so they
    apply. Then Save to vault. The Copy summary should show fewer unmatched names.
-2. **Claude and Michael, next: full review of the Import page** (built 9 December; brief rule: every page design
+2. **Michael and Claude, next: full review of the Import page** on a real import (brief rule: every page design
    gets a full review after it is built).
 3. **Claude, later: import tidy-ups**: map-name typo cleaning, `service_day` derivation (brief section 5), route
    make-demo through the real importer.

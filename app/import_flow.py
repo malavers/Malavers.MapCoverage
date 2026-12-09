@@ -1,13 +1,17 @@
-"""The Import page's stages and export table (decisions log, "Import page flow"). Name-free; no database access.
+"""The Import page's stages, export table and review (decisions log, "Import page flow" and "Import review
+redesign"). Name-free; no database access.
 
-Stages: 1 Get exports (1.1 Open Deckhand and download, 1.2 Move to inbox), 2 Preview (runs by itself after the move),
-3 Review (3.1 Problems, 3.2 Names to match), 4 Import, 5 Save to vault. Each stage is done, now, waiting or skip.
+Stages: 1 Get exports (1.1 Open Deckhand and download, 1.2 Move to inbox), 2 Review (2.1 What will change, 2.2 Yellow,
+2.3 Red, 2.4 Names to match), 3 Import, 4 Save to vault. Each stage is done, now, waiting or skip.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
+
+from core.ingest.decisions import actions_for, problem_key
+from core.ingest.history_checks import RED, YELLOW
 
 NUDGE_DAYS = 30  # an export last imported longer ago than this gets "worth a fresh one"
 
@@ -51,22 +55,86 @@ def export_rows(labels: dict, last: dict[str, date | None], inbox: list, today: 
     return rows
 
 
-def stages(*, inbox_count: int, preview, review_items: int) -> list[Stage]:
+def stages(*, inbox_count: int, preview) -> list[Stage]:
     applied = bool(preview and preview.applied)
-    previewed = preview is not None and not applied
+    previewing = preview is not None and not applied
 
     def state(done: bool, now: bool) -> str:
         return "done" if done else "now" if now else "waiting"
 
-    review_note = f"{review_items} to look at" if review_items else "nothing to review"
-    if applied or (previewed and not review_items):
-        review = Stage(3, "stage-3", "Review", review_note, "skip" if not review_items else "done")
-    else:
-        review = Stage(3, "stage-3", "Review", review_note if previewed else "if problems", state(False, previewed))
     return [
         Stage(1, "stage-1", "Get exports", "every import", state(inbox_count > 0 or preview is not None, True)),
-        Stage(2, "stage-2", "Preview", "automatic", state(preview is not None, inbox_count > 0)),
-        review,
-        Stage(4, "stage-4", "Import", "one click", state(applied, previewed and not review_items)),
-        Stage(5, "stage-5", "Save to vault", "after import", state(False, applied)),
+        Stage(2, "stage-2", "Review", "decide each card", state(applied, previewing or inbox_count > 0)),
+        Stage(3, "stage-3", "Import", "after review", state(applied, False)),
+        Stage(4, "stage-4", "Save to vault", "after import", state(False, applied)),
     ]
+
+
+# ---- review: yellow and red rows ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ReviewRow:
+    index: int  # position in the problem list: the form field suffix (the same files give the same list)
+    problem: object
+    key: str
+    actions: list[tuple[str, str]]
+    decision: str | None  # remembered from an earlier import, or None (new)
+
+
+@dataclass
+class Review:
+    yellow_new: list[ReviewRow] = field(default_factory=list)
+    yellow_done: list[ReviewRow] = field(default_factory=list)
+    red_new: list[ReviewRow] = field(default_factory=list)
+    red_done: list[ReviewRow] = field(default_factory=list)
+
+
+def review(problems: list | None, remembered: dict[str, str]) -> Review:
+    out = Review()
+    for i, p in enumerate(problems or []):
+        key = problem_key(p)
+        row = ReviewRow(i, p, key, actions_for(p), remembered.get(key))
+        red = p.severity == RED
+        if row.decision:
+            (out.red_done if red else out.yellow_done).append(row)
+        else:
+            (out.red_new if red else out.yellow_new).append(row)
+    return out
+
+
+def decide(problems: list | None, remembered: dict[str, str], form) -> tuple[dict[str, str], list[str]]:
+    """The decisions the Review form makes, and what is still open (name-free sentences).
+
+    form: y_mode / r_mode = all | select; tick_<i> = row ticked; act_<i> = the action chosen for row i (ticked new
+    yellow rows, and any row decided earlier, which can be changed).
+    """
+    rv = review(problems, remembered)
+    decisions: dict[str, str] = {}
+    open_items: list[str] = []
+    for row in rv.yellow_done + rv.red_done:
+        choice = form.get(f"act_{row.index}")
+        if choice in {a for a, _ in row.actions} and choice != row.decision:
+            decisions[row.key] = choice
+    y_mode, r_mode = form.get("y_mode"), form.get("r_mode")
+    if rv.yellow_new:
+        if y_mode not in ("all", "select"):
+            open_items.append("Yellow (2.2): accept all assumptions, or select to change")
+        for row in rv.yellow_new:
+            choice = form.get(f"act_{row.index}") if y_mode == "select" and form.get(f"tick_{row.index}") else None
+            if y_mode in ("all", "select"):
+                decisions[row.key] = choice if choice in {a for a, _ in row.actions} else "accept"
+    if rv.red_new:
+        if r_mode == "all":
+            decisions.update({row.key: "exclude" for row in rv.red_new})
+        elif r_mode == "select":
+            ticked = [row for row in rv.red_new if form.get(f"tick_{row.index}")]
+            decisions.update({row.key: "exclude" for row in ticked})
+            if len(ticked) < len(rv.red_new):
+                open_items.append("Red (2.3): exclude every red row, or fix the rest in Deckhand and export again")
+        else:
+            open_items.append("Red (2.3): exclude all, or select to exclude")
+    return decisions, open_items
+
+
+__all__ = ["RED", "YELLOW", "Review", "ReviewRow", "decide", "export_rows", "review", "stages"]

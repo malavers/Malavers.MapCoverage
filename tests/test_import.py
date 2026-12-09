@@ -266,3 +266,23 @@ def test_a_moved_person_on_the_groups_page_again_has_moved_back(env):
     assert len(names_to_match(env["identity"]).moved) == 1  # a preview changes nothing
     assert _apply(env).moved_back == 1
     assert names_to_match(env["identity"]).moved == []
+
+
+def test_row_decisions_change_what_is_imported(env):
+    from core.ingest.decisions import problem_key, save_decisions
+    from core.ingest.history_checks import YELLOW, folder_problems
+
+    _apply(env)
+    rows = _count(env, "SELECT count(*) FROM assignments")
+    copy = next(p for p in folder_problems(env["inbox"]) if p.kind == "duplicate" and p.severity == YELLOW)
+    excluded = "SELECT count(*) FROM assignments WHERE data_flag = 'excluded' AND status = 'needs_review'"
+
+    save_decisions(env["coverage"], {problem_key(copy): "keep_both"})
+    _apply(env)
+    assert _count(env, "SELECT count(*) FROM assignments") == rows + 1  # the copy is counted too
+    save_decisions(env["coverage"], {problem_key(copy): "exclude"})
+    _apply(env)
+    assert _count(env, "SELECT count(*) FROM assignments") == rows and _count(env, excluded) == 1
+    save_decisions(env["coverage"], {problem_key(copy): "accept"})
+    _apply(env)
+    assert _count(env, excluded) == 0

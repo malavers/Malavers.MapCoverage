@@ -156,7 +156,7 @@ def test_import_screen_lists_and_checks_the_inbox(cfg, monkeypatch):
     monkeypatch.setattr("app.main.open_folder", opened.append)
     client = TestClient(create_app(cfg))
     empty = client.get("/import").text
-    assert "The inbox is empty" in empty and 'class="stage-bar"' in empty and 'href="#stage-3"' in empty
+    assert "Nothing to review yet" in empty and 'class="stage-bar"' in empty and 'href="#stage-3"' in empty
     assert "Nothing in the inbox to check" in client.post("/import/check").text  # a message, not a crash
     assert "Nothing in the inbox to preview" in client.post("/import/preview").text
 
@@ -260,7 +260,7 @@ def test_import_picks_up_from_the_profile_downloads(cfg, edge_setup, monkeypatch
         "/import/pickup/confirm", data={"names": ["Map-History.xlsx", "Maps_Export.xlsx"], "binned": rest}
     ).text
     assert "Moved 2 files to the inbox. Sent 2 others to the Recycle Bin. Preview below." in page
-    assert 'formaction="/import/apply"' in page  # the preview ran by itself; Import is ready
+    assert 'id="import-btn"' in page and "2.1 What will change" in page  # the preview ran by itself
     assert (cfg.inbox_dir / "Map-History.xlsx").exists() and not files["history"].exists()
     assert sorted(b.name for b in binned) == sorted(rest)
     assert client.post("/import/pickup", data={}).status_code == 200
@@ -326,7 +326,7 @@ def test_import_preview_then_apply_deletes_the_files(cfg, monkeypatch):
     page = client.post("/import/preview", data={"use": use})
     assert page.status_code == 200
     assert "Map history" in page.text and "Saturday groups" in page.text and "30 joined" in page.text
-    assert "1 map pending" in page.text
+    assert "1 pending (out in the status but not yet in the history" in page.text
     assert all(s.data_as_of is None for s in read_freshness(cfg.coverage_db, 30).sources)  # preview wrote nothing
     fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', page.text).group(1)
 
@@ -334,7 +334,10 @@ def test_import_preview_then_apply_deletes_the_files(cfg, monkeypatch):
     assert "files changed since the preview" in stale.text
     assert len(list(cfg.inbox_dir.iterdir())) == 5
 
-    done = client.post("/import/apply", data={"fingerprint": fingerprint, "use": use})
+    undecided = client.post("/import/apply", data={"fingerprint": fingerprint, "use": use}).text
+    assert "Not imported yet. Still to decide: Yellow (2.2)" in undecided and "Red (2.3)" in undecided
+    decided = {"fingerprint": fingerprint, "use": use, "y_mode": "all", "r_mode": "all"}
+    done = client.post("/import/apply", data=decided)
     assert "Imported." in done.text and "Deleted from the inbox" in done.text
     assert "Also sent to the Recycle Bin (not used): notes.txt" in done.text
     assert (
@@ -358,8 +361,11 @@ def test_names_to_match_after_an_import(cfg, monkeypatch):
     client = TestClient(create_app(cfg))
     page = client.post("/import/preview", data={"use": use})
     fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', page.text).group(1)
-    done = client.post("/import/apply", data={"fingerprint": fingerprint, "use": use})
-    assert 'id="names"' in done.text and "Names to match (" in done.text and "apply at the next" in done.text
+    undecided = client.post("/import/apply", data={"fingerprint": fingerprint, "use": use}).text
+    assert "Not imported yet. Still to decide: Yellow (2.2)" in undecided and "Red (2.3)" in undecided
+    decided = {"fingerprint": fingerprint, "use": use, "y_mode": "all", "r_mode": "all"}
+    done = client.post("/import/apply", data=decided)
+    assert 'id="names"' in done.text and "2.4 Names to match" in done.text and "Save choices" in done.text
     keys = re.findall(r'name="choice_(\d+)"', done.text)
     assert len(keys) >= 8 and "Role: CO" in done.text and "Moved (no longer" in done.text and "Hide names" in done.text
 
@@ -378,7 +384,7 @@ def test_names_to_match_in_demo_mode(cfg):
     assert "Demo mode has no names" in client.post("/import/names", data={}).text
 
 
-def test_names_chosen_during_a_preview_apply_to_that_import(cfg, monkeypatch):
+def test_review_decides_each_card_and_remembers(cfg, monkeypatch):
     import re
 
     from core.demo.exports import write_all
@@ -386,17 +392,29 @@ def test_names_chosen_during_a_preview_apply_to_that_import(cfg, monkeypatch):
 
     monkeypatch.setattr("core.pickup._recycle", lambda paths: None)
     client = TestClient(create_app(cfg))
-    write_all(build_world(), cfg.inbox_dir)
-    first = client.post("/import/preview", data={})  # no files named: the newest of each kind
-    fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', first.text).group(1)
-    use = re.findall(r'name="use" value="([^"]+)"', first.text)
-    client.post("/import/apply", data={"fingerprint": fingerprint, "use": sorted(set(use))})
 
-    write_all(build_world(), cfg.inbox_dir)
-    page = client.post("/import/preview", data={}).text
-    assert "3.1 Problems" in page and "3.2 Names to match" in page and "apply to this import" in page
+    def preview():
+        write_all(build_world(), cfg.inbox_dir)
+        page = client.post("/import/preview", data={}).text  # no files named: the newest of each kind
+        fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', page).group(1)
+        use = sorted(set(re.findall(r'name="use" value="([^"]+)"', page)))
+        return page, {"fingerprint": fingerprint, "use": use}
+
+    page, form = preview()
+    assert "2.2 Yellow" in page and "2.3 Red" in page and "Accept all assumptions" in page
+    ticks = re.findall(r'name="tick_(\d+)" value="1" class="r-tick"', page)
+    part = client.post("/import/apply", data={**form, "y_mode": "all", "r_mode": "select", f"tick_{ticks[0]}": "1"})
+    assert "exclude every red row" in part.text  # one red row left unticked: not imported
+    done = client.post("/import/apply", data={**form, "y_mode": "all", "r_mode": "all"}).text
+    assert "Imported." in done
+
+    page, form = preview()  # the same rows again: remembered, collapsed, nothing new to decide
+    assert "1 decided earlier" in page and "3 excluded earlier" in page and 'type="radio" name="y_mode"' not in page
+    assert "2.4 Names to match" in page and "Not sure yet" in page
     keys = re.findall(r'name="choice_(\d+)"', page)
-    use = sorted(set(re.findall(r'name="use" value="([^"]+)"', page)))
-    again = client.post("/import/names", data={f"choice_{keys[0]}": "moved", "use": use}).text
-    assert "Saved 1 choice. The preview is updated." in again and 'formaction="/import/apply"' in again
-    assert len(re.findall(r'name="choice_(\d+)"', again)) == len(keys) - 1
+    names = {f"choice_{k}": "" for k in keys}
+    assert "Names (2.4)" in client.post("/import/apply", data={**form, **names}).text  # a name on Choose…
+    names = {f"choice_{k}": "unsure" for k in keys} | {f"choice_{keys[0]}": "moved"}
+    done = client.post("/import/apply", data={**form, **names}).text
+    assert "Imported." in done
+    assert len(re.findall(r'name="choice_(\d+)"', done)) == len(keys) - 1  # Not sure yet: asked again

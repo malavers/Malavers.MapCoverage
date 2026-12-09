@@ -28,6 +28,7 @@ from pathlib import Path
 from core.db import open_coverage
 from core.identity import IdentityStore, open_identity, open_identity_readonly
 from core.ingest.common import FormatError
+from core.ingest.decisions import problem_key
 from core.ingest.detect import LABELS, detect_kind
 from core.ingest.groups_html import parse_groups
 from core.ingest.history import parse_history
@@ -405,7 +406,7 @@ def _rebuild_leaders(conn) -> None:
 
 _KEYED = """
     SELECT map_number m, check_out co, check_in ci, coalesce(publisher_id, '') p, campaign_flag c,
-           coalesce(checkout_role, '') r,
+           coalesce(checkout_role, '') r, status s,
            row_number() OVER (PARTITION BY map_number, check_out ORDER BY check_in, publisher_id) k
     FROM {table}
 """
@@ -423,11 +424,24 @@ def _history(
     handovers = find_handovers(history)
     problems = find_problems(history, status)
     red = {p.row_no: p.kind for p in problems if p.severity == RED}
-    copies = {p.row_no for p in problems if p.kind == "duplicate"}  # yellow: the first is used, the copy ignored
+    # Decisions made on the Import screen's Review, remembered by problem key (decisions log, Import review redesign)
+    remembered = {r[0]: r[1] for r in conn.execute("SELECT problem_key, decision FROM row_decisions")}
+    decided = {p.row_no: remembered.get(problem_key(p), "accept") for p in problems if p.severity != RED}
+    copies = {p.row_no for p in problems if p.kind == "duplicate" and decided[p.row_no] != "keep_both"}
+    as_entered = {n for n, d in decided.items() if d == "keep_as_entered"}  # not a handover: the dates as entered
+    excluded = {n for n, d in decided.items() if d == "exclude"}
+    excluded_twice = {  # an excluded duplicate: the first entry goes too, not just the copy
+        (r.map_number, normalise_name(r.publisher_name), r.check_out)
+        for r in history
+        if r.row_no in excluded and r.row_no in copies
+    }
     for row in history:
         if row.row_no in copies:
             continue
-        check_in = handovers.get(row.row_no, row.check_in)  # an assumed handover ends on the next check-out
+        if (row.map_number, normalise_name(row.publisher_name), row.check_out) in excluded_twice:
+            excluded.add(row.row_no)
+        # an assumed handover ends on the next check-out
+        check_in = row.check_in if row.row_no in as_entered else handovers.get(row.row_no, row.check_in)
         pid = names.resolve(row.publisher_name)
         flag = role = None
         if pid is None and row.publisher_name:
@@ -442,6 +456,8 @@ def _history(
             state, days_out, flag = "needs_review", None, "check_in_before_check_out"
         elif row.row_no in red:  # not used until fixed in Deckhand
             state, days_out, flag = "needs_review", None, red[row.row_no]
+        elif row.row_no in excluded:  # excluded on the Import screen
+            state, days_out, flag = "needs_review", None, "excluded"
         elif check_in is None:
             state, days_out = "out", None
         else:
@@ -459,7 +475,7 @@ def _history(
                 state,
                 int(row.campaign),
                 flag,
-                int(row.row_no in handovers),
+                int(row.row_no in handovers and row.row_no not in as_entered),
                 role,
             ),
         )
@@ -473,7 +489,7 @@ def _history(
                 WHERE o.ci IS NULL AND n.ci IS NOT NULL),
             (SELECT count(*) FROM o JOIN n ON o.m = n.m AND o.co = n.co AND o.k = n.k
                 WHERE NOT (o.ci IS NULL AND n.ci IS NOT NULL)
-                AND NOT (o.ci IS n.ci AND o.p = n.p AND o.c = n.c AND o.r = n.r)),
+                AND NOT (o.ci IS n.ci AND o.p = n.p AND o.c = n.c AND o.r = n.r AND o.s = n.s)),
             (SELECT count(*) FROM o)
         """
     ).fetchone()

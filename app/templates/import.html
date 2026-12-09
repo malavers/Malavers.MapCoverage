@@ -26,6 +26,49 @@
   </table>
 {% endmacro %}
 
+{% macro names_card(names, in_review) %}
+<div class="result names" id="names"><div class="head"><span class="count">{{ names.rows | length }}</span>
+  <b>2.4 Names to match</b>
+  <button type="button" class="secondary small" id="hide-names" aria-pressed="false">Hide names</button>
+  <span class="state" id="n-state">choose each</span></div>
+  <div class="body">
+  <p>Names in the map history that match no known person. Each needs a choice. Not sure? Choose <strong>Not sure
+    yet</strong>: the rows are kept without a person and the name comes back next import.</p>
+  <table class="names-table">
+    <thead><tr><th>Name in history</th><th class="num">Rows</th><th class="num">First seen</th><th>Choice</th></tr></thead>
+    <tbody>
+    {% for r in names.rows %}
+      <tr><td><span class="pname">{{ r.name }}</span></td>
+        <td class="num">{{ r.rows }}</td>
+        <td class="num">{{ r.first_seen }}</td>
+        <td><select name="choice_{{ r.key }}" class="n-pick" aria-label="Choice for row {{ loop.index }}">
+            <option value="">Choose…</option>
+            <option value="unsure">Not sure yet (ask again next import)</option>
+            <option value="moved">Moved (no longer in this congregation)</option>
+            <optgroup label="Role, not a person">
+              {% for code, label in names.roles.items() %}<option value="role:{{ code }}">Role: {{ label }}</option>{% endfor %}
+            </optgroup>
+            <optgroup label="Merge into">
+              {% for pid, member in names.members %}
+              <option value="merge:{{ pid }}" {{ "selected" if pid == r.suggested }} class="pname">{{ member }}</option>
+              {% endfor %}
+            </optgroup>
+            {% if names.moved %}<optgroup label="Merge into (moved)">
+              {% for pid, member in names.moved %}<option value="merge:{{ pid }}" class="pname">{{ member }}</option>{% endfor %}
+            </optgroup>{% endif %}
+          </select>
+          {% if r.suggested %}<span class="muted">suggested</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if not in_review %}<div class="buttons"><button>Save choices</button></div>{% endif %}
+  <p class="definition"><strong>Merge into</strong>: another spelling of a person already known; their rows count
+    for that person. <strong>Moved</strong>: a person no longer in this congregation; kept so their past work still
+    counts, and marked as moved back if they appear on the groups page or a schedule again. <strong>Role</strong>:
+    a role title, not a person; those check-outs count as that role's work (CO: CO visit work).</p>
+  </div></div>
+{% endmacro %}
+
 {% set previewing = preview is not none and not preview.applied %}
 {% set applied = preview is not none and preview.applied %}
 
@@ -128,17 +171,17 @@
     </div>
   </section>
 
-  {# ---- 2 Preview --------------------------------------------------------------------------------------------- #}
+  {# ---- 2 Review (the preview, then a decision per card; decisions log, Import review redesign) -------------- #}
   {% set words = {
-    "added": "new", "returned": "returned", "changed": "corrected", "removed": "removed",
+    "added": "new check-outs", "returned": "returned", "changed": "corrections", "removed": "removed",
     "new_maps": "new maps", "renamed": "renamed", "changed_state": "changed in or out",
     "new_days": "new days", "changed_days": "changed days",
     "joined": "joined", "moved": "moved group", "left": "left"} %}
   <section class="card step-section stage {{ stages[1].state }}" id="stage-2">
     <span class="num">{{ "✓" if stages[1].state == "done" else 2 }}</span>
     <div>
-      <h3>2. Preview</h3>
-      {% if files %}
+      <h3>2. Review</h3>
+      {% if files and not preview %}
         <table>
           <thead><tr><th>File in the inbox</th><th>Export</th><th class="num">Saved</th><th></th></tr></thead>
           <tbody>
@@ -149,27 +192,118 @@
           {% endfor %}
           </tbody>
         </table>
-      {% elif not applied %}
-        <p class="empty">The inbox is empty. Move exports in at 1.2.</p>
+        <form method="post" action="/import/preview"><div class="buttons"><button>Preview inbox</button></div></form>
+      {% elif not preview %}
+        <p class="empty">Nothing to review yet: move exports into the inbox at 1.2.</p>
       {% endif %}
 
       {% if preview %}
-        <div class="stack">
+      {% set accepted = (review.yellow_new | map(attribute="problem") | list) if review else [] %}
+      {% if previewing %}<p class="muted">The preview ran by itself; nothing is saved until Import. Files used:
+        {{ use | join(", ") }}. Each coloured card needs a decision; green is a summary.</p>{% endif %}
+      <form id="review-form" method="post" action="/import/apply">
+        <input type="hidden" name="fingerprint" value="{{ fingerprint or '' }}">
+        {% for n in use %}<input type="hidden" name="use" value="{{ n }}">{% endfor %}
+
+        <div class="result green"><div class="head"><span class="count">✓</span>
+          <b>{{ "What changed" if applied else "2.1 What will change" }}</b><span class="state">summary only</span></div>
+          <div class="body"><dl class="summary">
           {% for s in preview.sources %}
-          <div class="card import-source">
-            <div class="card-head"><strong>{{ s.label }}</strong>
-              <span class="muted">{% if s.kind == "schedule" %}{{ plural(s.files | length, "file", "files") }}, to {% else %}as of {% endif %}{{ s.as_of | nice_date }}</span></div>
-            <p>{% if s.changed %}{% for key, n in s.counts.items() if n %}{{ n }} {{ words[key] }}{{ ", " if not loop.last }}{% endfor %}{% else %}No changes; data as of moves on.{% endif %}</p>
-            {% if s.facts.handovers %}<p class="muted">{{ plural(s.facts.handovers, "handover", "handovers") }}: the map passed to another leader mid-way (same-day check-in and check-out), counted as one working.</p>{% endif %}
-          </div>
+            <dt>{{ s.label }}, {% if s.kind == "schedule" %}to{% else %}as of{% endif %} {{ s.as_of | nice_date }}</dt>
+            <dd>{% if s.kind == "status" %}{{ s.facts.out }} maps out{% if preview.pending %}; {{ preview.pending }} pending (out in the status but not yet in the history: checked out after the history was downloaded){% endif %}{% if s.changed %}; {% for key, n in s.counts.items() if n %}{{ n }} {{ words[key] }}{{ ", " if not loop.last }}{% endfor %}{% endif %}
+              {% elif s.changed %}{% for key, n in s.counts.items() if n %}{{ n }} {{ words[key] }}{{ ", " if not loop.last }}{% endfor %}
+              {% else %}No changes; data as of moves on.{% endif %}</dd>
           {% endfor %}
-        </div>
-        {% if preview.pending %}<p class="alert info">{{ plural(preview.pending, "map", "maps") }} pending: checked out after the history was downloaded.</p>{% endif %}
-        {% if preview.moved_back %}<p class="muted">{{ plural(preview.moved_back, "person", "people") }} marked Moved on the groups page or a schedule again: moved back.</p>{% endif %}
-        {% if preview.new_people %}<p class="muted">{{ plural(preview.new_people, "new person", "new people") }} from the groups page or schedules.</p>{% endif %}
-        {% for note in preview.notes %}<p class="muted">{{ note }}</p>{% endfor %}
-      {% elif files %}
-        <form method="post" action="/import/preview"><div class="buttons"><button>Preview inbox</button></div></form>
+          {% if review and (review.yellow_new or review.yellow_done) %}
+            {% set handovers = (review.yellow_new + review.yellow_done) | selectattr("problem.kind", "equalto", "overlap") | list | length %}
+            {% set copies = (review.yellow_new + review.yellow_done) | selectattr("problem.kind", "equalto", "duplicate") | list | length %}
+            <dt>Assumed</dt><dd>{% if handovers %}{{ plural(handovers, "handover", "handovers") }} counted as one working{% endif %}{% if handovers and copies %}; {% endif %}{% if copies %}{{ plural(copies, "copy", "copies") }} entered twice ignored{% endif %} (unless changed below)</dd>
+          {% endif %}
+          {% if preview.moved_back %}<dt>Moved back</dt><dd>{{ plural(preview.moved_back, "person", "people") }} marked Moved on the groups page or a schedule again</dd>{% endif %}
+          {% if preview.new_people %}<dt>New people</dt><dd>{{ preview.new_people }} from the groups page or schedules</dd>{% endif %}
+          </dl>
+          {% for note in preview.notes %}<p class="muted">{{ note }}</p>{% endfor %}</div></div>
+
+        {% if review and (review.yellow_new or review.yellow_done) %}
+        <div class="result yellow{{ ' decided' if not review.yellow_new }}" id="yellow"><div class="head"><span class="count">{{ review.yellow_new | length }}</span>
+          <b>2.2 Yellow: used with an assumption</b><span class="state" id="y-state">{{ "decided ✓" if not review.yellow_new else "choose one" }}</span></div>
+          <div class="body">
+          {% if review.yellow_new %}
+            <p>Each row is imported with the assumption shown, unless you change it.</p>
+            <div class="choice">
+              <label><input type="radio" name="y_mode" value="all"> Accept all assumptions</label>
+              <label><input type="radio" name="y_mode" value="select"> Select to change</label></div>
+            <table class="problems">
+              <thead><tr><th class="sel"></th><th>Map</th><th>Name</th><th class="nowrap">Check-out</th><th class="nowrap">Check-in</th><th>Row</th><th>Assumption</th><th class="act">Action</th></tr></thead>
+              <tbody>
+              {% for r in review.yellow_new %}
+                <tr class="problem-yellow"><td class="sel"><input type="checkbox" name="tick_{{ r.index }}" value="1" class="y-tick" aria-label="Change row {{ r.problem.row_no }}"></td>
+                  <td class="map-no">{{ r.problem.map_number }}</td><td>{{ r.problem.map_name }}</td>
+                  <td class="nowrap">{{ r.problem.check_out | nice_date if r.problem.check_out else "blank" }}</td>
+                  <td class="nowrap">{{ r.problem.check_in | nice_date if r.problem.check_in else "blank" }}</td>
+                  <td class="nowrap">{{ r.problem.row_no }}</td><td>{{ r.problem.fix }}</td>
+                  <td class="act"><select name="act_{{ r.index }}" disabled>{% for a, label in r.actions %}<option value="{{ a }}">{{ label }}</option>{% endfor %}</select></td></tr>
+              {% endfor %}
+              </tbody>
+            </table>
+          {% else %}<p class="muted">Nothing new: every yellow row was decided at an earlier import.</p>{% endif %}
+          {% if review.yellow_done %}
+            <details class="earlier"><summary>{{ review.yellow_done | length }} decided earlier</summary>
+            <table class="problems"><tbody>
+            {% for r in review.yellow_done %}
+              <tr><td class="map-no">{{ r.problem.map_number }}</td><td>{{ r.problem.map_name }}</td>
+                <td class="nowrap">{{ r.problem.check_out | nice_date if r.problem.check_out else "blank" }}</td>
+                <td class="nowrap">{{ r.problem.check_in | nice_date if r.problem.check_in else "blank" }}</td>
+                <td><select name="act_{{ r.index }}">{% for a, label in r.actions %}<option value="{{ a }}" {{ "selected" if a == r.decision }}>{{ label }}</option>{% endfor %}</select></td></tr>
+            {% endfor %}
+            </tbody></table></details>
+          {% endif %}
+          </div></div>
+        {% endif %}
+
+        {% if review and (review.red_new or review.red_done) %}
+        <div class="result red{{ ' decided' if not review.red_new }}" id="red"><div class="head"><span class="count">{{ review.red_new | length }}</span>
+          <b>2.3 Red: not usable as entered</b><span class="state" id="r-state">{{ "decided ✓" if not review.red_new else "choose one" }}</span></div>
+          <div class="body">
+          {% if review.red_new %}
+            <p>Fix these in Deckhand and export again, or exclude them to continue (left out of the numbers until fixed).</p>
+            <div class="choice">
+              <label><input type="radio" name="r_mode" value="all"> Exclude all and continue</label>
+              <label><input type="radio" name="r_mode" value="select"> Select to exclude</label></div>
+            <table class="problems">
+              <thead><tr><th class="sel"></th><th>Map</th><th>Name</th><th class="nowrap">Check-out</th><th class="nowrap">Check-in</th><th>Row</th><th>What to fix</th></tr></thead>
+              <tbody>
+              {% for r in review.red_new %}
+                <tr class="problem-red"><td class="sel"><input type="checkbox" name="tick_{{ r.index }}" value="1" class="r-tick" aria-label="Exclude row {{ r.problem.row_no }}"></td>
+                  <td class="map-no">{{ r.problem.map_number }}</td><td>{{ r.problem.map_name }}</td>
+                  <td class="nowrap">{{ r.problem.check_out | nice_date if r.problem.check_out else "blank" }}</td>
+                  <td class="nowrap">{{ r.problem.check_in | nice_date if r.problem.check_in else "blank" }}</td>
+                  <td class="nowrap">{{ r.problem.row_no }}</td><td>{{ r.problem.fix }}</td></tr>
+              {% endfor %}
+              </tbody>
+            </table>
+            <p class="hint" id="r-hint" hidden>Rows left unticked must be fixed in Deckhand and exported again before this import can go ahead.</p>
+          {% else %}<p class="muted">Nothing new: every red row was excluded at an earlier import.</p>{% endif %}
+          {% if review.red_done %}
+            <details class="earlier"><summary>{{ review.red_done | length }} excluded earlier</summary>
+            <table class="problems"><tbody>
+            {% for r in review.red_done %}
+              <tr><td class="map-no">{{ r.problem.map_number }}</td><td>{{ r.problem.map_name }}</td>
+                <td class="nowrap">{{ r.problem.check_out | nice_date if r.problem.check_out else "blank" }}</td>
+                <td class="nowrap">{{ r.problem.check_in | nice_date if r.problem.check_in else "blank" }}</td>
+                <td>{{ r.problem.fix }}</td></tr>
+            {% endfor %}
+            </tbody></table></details>
+          {% endif %}
+          </div></div>
+        {% endif %}
+
+        {% if previewing and names.rows %}{{ names_card(names, True) }}{% endif %}
+      </form>
+      {% endif %}
+
+      {% if not previewing and names.rows %}
+        <form method="post" action="/import/names">{{ names_card(names, False) }}</form>
       {% endif %}
 
       {% if files %}
@@ -201,105 +335,34 @@
     </div>
   </section>
 
-  {# ---- 3 Review ---------------------------------------------------------------------------------------------- #}
+  {# ---- 3 Import ---------------------------------------------------------------------------------------------- #}
   <section class="card step-section stage {{ stages[2].state }}" id="stage-3">
     <span class="num">{{ "✓" if stages[2].state == "done" else 3 }}</span>
     <div>
-      <h3>3. Review</h3>
-      {% if not previewing and not names.rows %}
-        <p class="muted">{{ "Nothing to review." if applied else "After the preview: problems and names to match, if any." }}</p>
-      {% endif %}
-
+      <h3>3. Import</h3>
       {% if previewing %}
-        <h4 class="subhead">3.1 Problems</h4>
-        {% if problems %}{{ problem_table(problems) }}{% else %}<p class="ok">No problems in the map history.</p>{% endif %}
-      {% endif %}
-
-      {% if names.rows %}
-      <div id="names" class="names-block">
-        <div class="card-head">
-          <h4 class="subhead">3.2 Names to match ({{ names.rows | length }} left)</h4>
-          <button type="button" class="secondary" id="hide-names" aria-pressed="false">Hide names</button>
-        </div>
-        <p>Names in the map history that match no known person. Choose for each, then <strong>Save choices</strong>.
-          {% if previewing %}The preview re-runs, so the choices apply to this import.{% else %}They apply at the next
-          import.{% endif %} Names left on Choose… don't block the import.</p>
-        <form method="post" action="/import/names">
-        {% if previewing %}{% for n in use %}<input type="hidden" name="use" value="{{ n }}">{% endfor %}{% endif %}
-        <table class="names-table">
-          <thead><tr><th>Name in history</th><th class="num">Rows</th><th class="num">First seen</th><th>Choice</th></tr></thead>
-          <tbody>
-          {% for r in names.rows %}
-            <tr><td><span class="pname">{{ r.name }}</span></td>
-              <td class="num">{{ r.rows }}</td>
-              <td class="num">{{ r.first_seen }}</td>
-              <td><select name="choice_{{ r.key }}" aria-label="Choice for row {{ loop.index }}">
-                  <option value="">Choose…</option>
-                  <option value="moved">Moved (no longer in this congregation)</option>
-                  <optgroup label="Role, not a person">
-                    {% for code, label in names.roles.items() %}<option value="role:{{ code }}">Role: {{ label }}</option>{% endfor %}
-                  </optgroup>
-                  <optgroup label="Merge into">
-                    {% for pid, member in names.members %}
-                    <option value="merge:{{ pid }}" {{ "selected" if pid == r.suggested }} class="pname">{{ member }}</option>
-                    {% endfor %}
-                  </optgroup>
-                  {% if names.moved %}<optgroup label="Merge into (moved)">
-                    {% for pid, member in names.moved %}<option value="merge:{{ pid }}" class="pname">{{ member }}</option>{% endfor %}
-                  </optgroup>{% endif %}
-                </select>
-                {% if r.suggested %}<span class="muted">suggested</span>{% endif %}</td></tr>
-          {% endfor %}
-          </tbody>
-        </table>
-        <div class="buttons"><button>Save choices</button></div>
-        </form>
-        <p class="definition"><strong>Merge into</strong>: another spelling of a person already known; their rows count
-          for that person. <strong>Moved</strong>: a person no longer in this congregation; kept so their past work still
-          counts, and marked as moved back if they appear on the groups page or a schedule again. <strong>Role</strong>:
-          a role title, not a person; those check-outs count as that role's work (CO: CO visit work). Choose… leaves a
-          name for later.</p>
-        <script>
-          document.getElementById("hide-names").addEventListener("click", (e) => {
-            const hidden = document.getElementById("names").classList.toggle("masked");
-            e.target.textContent = hidden ? "Show names" : "Hide names";
-            e.target.setAttribute("aria-pressed", hidden);
-          });
-        </script>
-      </div>
-      {% endif %}
-    </div>
-  </section>
-
-  {# ---- 4 Import ---------------------------------------------------------------------------------------------- #}
-  <section class="card step-section stage {{ stages[3].state }}" id="stage-4">
-    <span class="num">{{ "✓" if stages[3].state == "done" else 4 }}</span>
-    <div>
-      <h3>4. Import</h3>
-      {% if previewing %}
-        <p>Applies the preview above. The files used are deleted; anything else in the inbox goes to the Recycle Bin.</p>
-        <form method="post"><input type="hidden" name="fingerprint" value="{{ fingerprint }}">
-          {% for n in use %}<input type="hidden" name="use" value="{{ n }}">{% endfor %}
-          <div class="buttons"><button formaction="/import/apply">Import</button>
-          <a class="button secondary" href="/import">Cancel</a></div></form>
+        <div class="gate" id="gate">Decide each card in Review first.</div>
+        <div class="buttons"><button form="review-form" id="import-btn">Import</button>
+          <a class="button secondary" href="/import">Cancel</a></div>
+        <p class="hint">Your decisions are saved with the import and remembered, so the next import only asks about
+          new rows. The files used are deleted; anything else in the inbox goes to the Recycle Bin.</p>
       {% elif applied %}
         <p class="ok">Imported. {% if preview.deleted %}Deleted from the inbox: {{ preview.deleted | join(", ") }}.{% endif %}
           {% if preview.cleared %}Also sent to the Recycle Bin (not used): {{ preview.cleared | join(", ") }}.{% endif %}</p>
       {% else %}
-        <p class="muted">After the preview.</p>
+        <p class="muted">After the review.</p>
       {% endif %}
     </div>
   </section>
 
-  {# ---- 5 Save to vault --------------------------------------------------------------------------------------- #}
-  <section class="card step-section stage {{ stages[4].state }}" id="stage-5">
-    <span class="num">5</span>
+  {# ---- 4 Save to vault --------------------------------------------------------------------------------------- #}
+  <section class="card step-section stage {{ stages[3].state }}" id="stage-4">
+    <span class="num">4</span>
     <div>
-      <h3>5. Save to vault</h3>
+      <h3>4. Save to vault</h3>
       {% if applied %}
         <p>The data changed: save it so the other laptop gets it. <a class="button" href="/vault">Save to vault</a>
           <a class="button secondary" href="/">Home</a></p>
-        {% if preview.history_problems %}<p class="warn">Later: fix the {{ plural(preview.history_problems, "red row", "red rows") }} in Deckhand, then import the map history again.</p>{% endif %}
         {% if build_note %}
         <div class="card build-note">
           <strong>While the app is being built</strong>
@@ -324,18 +387,62 @@
 
 <script>
   // Stage bar: jump to the stage and outline it briefly. On load, go to the current stage.
-  document.querySelectorAll(".stage-link").forEach((a) => a.addEventListener("click", (e) => {
-    const el = document.querySelector(a.getAttribute("href"));
+  const $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)];
+  $$(".stage-link").forEach((a) => a.addEventListener("click", (e) => {
+    const el = $(a.getAttribute("href"));
     if (!el) return;
     e.preventDefault();
     el.scrollIntoView({ behavior: "smooth" });
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 1200);
   }));
-  const current = document.querySelector('.stage-link[aria-current="step"]');
+  const current = $('.stage-link[aria-current="step"]');
   if ({{ "false" if error else "true" }} && current && current.getAttribute("href") !== "#stage-1") {
-    document.querySelector(current.getAttribute("href"))?.scrollIntoView();
+    $(current.getAttribute("href"))?.scrollIntoView();
   }
+  $("#hide-names")?.addEventListener("click", (e) => {
+    const hidden = $("#names").classList.toggle("masked");
+    e.target.textContent = hidden ? "Show names" : "Hide names";
+    e.target.setAttribute("aria-pressed", hidden);
+  });
+
+  // Review: Import is enabled once every card is decided; the gate says what is still open (the server checks too).
+  function setPill(el, done, text) { if (el) { el.textContent = done ? "decided ✓" : text; el.classList.toggle("done", done); } }
+  function update() {
+    const form = $("#review-form");
+    if (!form || !$("#import-btn")) return;
+    const open = [];
+    if ($("#yellow") && $('input[name="y_mode"]')) {
+      const y = $('input[name="y_mode"]:checked')?.value;
+      $("#yellow").classList.toggle("selecting", y === "select");
+      $$(".y-tick").forEach((t) => { t.closest("tr").querySelector("select").disabled = y !== "select" || !t.checked; });
+      if (!y) open.push("Yellow (2.2): accept all assumptions, or select to change");
+      setPill($("#y-state"), !!y, "choose one");
+    }
+    if ($("#red") && $('input[name="r_mode"]')) {
+      const r = $('input[name="r_mode"]:checked')?.value;
+      $("#red").classList.toggle("selecting", r === "select");
+      const ok = r === "all" || (r === "select" && $$(".r-tick").every((t) => t.checked));
+      if ($("#r-hint")) $("#r-hint").hidden = r !== "select" || ok;
+      if (!ok) open.push(r === "select" ? "Red (2.3): exclude every red row, or fix the rest in Deckhand and export again" : "Red (2.3): exclude all, or select to exclude");
+      setPill($("#r-state"), ok, "choose one");
+    }
+    const namesLeft = $$("#review-form .n-pick").filter((s) => !s.value).length;
+    if ($("#review-form .n-pick")) {
+      if (namesLeft) open.push(`Names (2.4): ${namesLeft} still on Choose…`);
+      setPill($("#n-state"), !namesLeft, `${namesLeft} to choose`);
+    }
+    const ready = open.length === 0;
+    $("#import-btn").disabled = !ready;
+    $("#gate").className = "gate" + (ready ? " ready" : "");
+    $("#gate").innerHTML = ready ? "Ready to import." : "Before Import, decide:<ul>" + open.map((o) => `<li>${o}</li>`).join("") + "</ul>";
+    const two = $('.stage-link[href="#stage-2"]'), three = $('.stage-link[href="#stage-3"]');
+    two.querySelector(".when").textContent = ready ? "decided" : `${open.length} to decide`;
+    two.classList.toggle("done", ready); two.classList.toggle("now", !ready);
+    three.classList.toggle("now", ready); three.querySelector(".when").textContent = ready ? "ready" : "after review";
+  }
+  document.addEventListener("change", update);
+  update();
 </script>
 {% endif %}
 {% endblock %}

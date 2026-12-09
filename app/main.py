@@ -20,10 +20,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app.import_flow import export_rows, stages
+from app.import_flow import decide, export_rows, review, stages
 from core import edge, pickup, window_layout
 from core.config import Config, load_config
 from core.freshness import read_freshness
+from core.ingest.decisions import load_decisions, save_decisions
 from core.ingest.detect import LABELS
 from core.ingest.history_checks import folder_problems
 from core.ingest.names import names_to_match, save_choices
@@ -40,8 +41,8 @@ VAULT_ACCOUNT = "Map Coverage vault"  # the Bitwarden item's username, so the ex
 # While the app is being built: the next build step, shown after an import with a name-free summary to paste to
 # Claude. Set to None once the app is finished. Claude updates it as the build moves on.
 BUILD_NOTE: str | None = (
-    "The Import page now runs in five stages. Next: a full review of this page with Claude, then map-name typo "
-    "cleaning, service day per check-out, and the Campaigns screen."
+    "Import now asks for a decision on each Review card and remembers them. Next: a full review of the Import "
+    "page with Claude, then map-name typo cleaning, service day per check-out, and the Campaigns screen."
 )
 
 
@@ -243,7 +244,6 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         previewing = preview is not None and not preview.applied
         if previewing and problems is None:
             problems = folder_problems(cfg.inbox_dir, use)
-        review_items = (len(problems or []) + len(names.rows)) if previewing else 0
         last = {s.source_type: s.data_as_of for s in read_freshness(cfg.coverage_db, cfg.freshness_limit_days).sources}
         return page(
             request,
@@ -270,8 +270,8 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
             host=settings.deckhand_host,
             names=names,
             exports=export_rows(LABELS, last, [f for f in inbox_rows if f.kind], date.today()),
-            stages=stages(inbox_count=len(inbox_rows), preview=preview, review_items=review_items),
-            review_items=review_items,
+            stages=stages(inbox_count=len(inbox_rows), preview=preview),
+            review=review(problems, load_decisions(cfg.coverage_db)) if previewing else None,
             max_age=pickup.MAX_AGE_DAYS,
             preview=preview,
             fingerprint=fingerprint,
@@ -464,21 +464,32 @@ def create_app(cfg: Config | None = None, edge_user_data: Path | None = None) ->
         return preview_page(request, use or [])
 
     @app.post("/import/apply", response_class=HTMLResponse)
-    def import_apply(request: Request, fingerprint: str = Form(""), use: Annotated[list[str] | None, Form()] = None):
+    async def import_apply(request: Request):
         if cfg.is_demo:
             return import_page(request, error="Demo mode does not read the inbox.")
-        use = use or []
-        if fingerprint != inbox_fingerprint(cfg.inbox_dir, use):
-            result, blocked, _ = run_import(apply=False, use=use)
-            if result is None:
-                return import_page(request, use=use, error=" ".join(blocked))
-            return import_page(
-                request,
-                use=use,
-                preview=result,
-                fingerprint=inbox_fingerprint(cfg.inbox_dir, use),
-                error="The files changed since the preview. Here is a fresh preview.",
-            )
+        form = await request.form()
+        use = [str(v) for v in form.getlist("use")]
+        if str(form.get("fingerprint", "")) != inbox_fingerprint(cfg.inbox_dir, use):
+            return preview_page(request, use, error="The files changed since the preview. Here is a fresh preview.")
+        # Review (decisions log, Import review redesign): every card decided, checked here as well as on the page.
+        problems = folder_problems(cfg.inbox_dir, use)
+        decisions, open_items = decide(problems, load_decisions(cfg.coverage_db), form)
+        name_choices = {
+            int(k.removeprefix("choice_")): str(v)
+            for k, v in form.items()
+            if k.startswith("choice_") and k.removeprefix("choice_").isdigit()
+        }
+        if any(v == "" for v in name_choices.values()):
+            open_items.append("Names (2.4): every name needs a choice (Not sure yet is one)")
+        if open_items:
+            return preview_page(request, use, error="Not imported yet. Still to decide: " + "; ".join(open_items))
+        _, name_problems = save_choices(
+            cfg.identity_dir, {k: v for k, v in name_choices.items() if v != "unsure"}, cfg.app_mode
+        )
+        if name_problems:
+            return preview_page(request, use, error="Not imported: " + "; ".join(name_problems))
+        if decisions:
+            save_decisions(cfg.coverage_db, decisions)
         result, blocked, _ = run_import(apply=True, use=use)
         if result is None or result.blocked:
             return import_page(request, use=use, error=" ".join(blocked))
